@@ -10,3 +10,5 @@ node_modules
 /build**
 
 /docs/_build
+
+/tools/blender_plugin/__pycache__
