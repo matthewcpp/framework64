@@ -49,6 +49,7 @@ set(common_source_files
     vec2.h vec2.c
     vec3.h vec3.c
     vec4.h vec4.c
+    video_player.h
     viewport.h viewport.c
 
     util/bump_allocator.h util/bump_allocator.c

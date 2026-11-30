@@ -16,6 +16,7 @@ class PipelineProcessor {
     _musicBankProcessor;
     _skinnedMeshProcessor;
     _soundBankProcessor;
+    _videoProcessor;
     _plugins;
 
     constructor(_environment, plugins) {
@@ -98,6 +99,20 @@ class PipelineProcessor {
                 console.log(`Processing Music Bank: ${musicBank.dir}`);
 
                 await this._musicBankProcessor.process(musicBank);
+            }
+        }
+
+        if (manifest.videos) {
+            for (const video of manifest.videos) {
+                this._checkRequiredFields("video", video, ["src"]);
+
+                if (!this._videoProcessor) {
+                    console.log(`Skipping Video: ${video.src}: videos are not supported on platform: ${this._environment.platform}`);
+                    continue;
+                }
+
+                console.log(`Processing Video: ${video.src}`);
+                await this._videoProcessor.process(video);
             }
         }
 

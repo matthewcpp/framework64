@@ -1,0 +1,13 @@
+{
+    "fonts": [
+        {
+            "src": "Consolas.ttf",
+            "size": 12
+        }
+    ],
+    "videos": [
+        {
+            "src": "video_test.mp4"
+        }
+    ]
+}

@@ -31,4 +31,9 @@ add_subdirectory(sprites)
 add_subdirectory(texparams)
 add_subdirectory(text)
 add_subdirectory(viewport)
+
+if (FW64_PLATFORM_DESKTOP OR FW64_PLATFORM_WEB)
+    add_subdirectory(video_player)
+endif()
+
 add_subdirectory(web_html_template)

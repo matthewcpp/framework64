@@ -79,4 +79,12 @@ ShaderProgram* ShaderCache::getShaderProgram(fw64ShadingMode shading_mode) {
     return program;
 }
 
+VideoShaderProgram* ShaderCache::getVideoShaderProgram() {
+    if (!video_shader_program) {
+        video_shader_program.reset(video_shader.create(0, 0, shader_dir));
+    }
+
+    return static_cast<VideoShaderProgram*>(video_shader_program.get());
+}
+
 }

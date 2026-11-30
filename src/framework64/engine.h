@@ -10,6 +10,7 @@
 #include "framework64/renderer.h"
 #include "framework64/save_file.h"
 #include "framework64/time.h"
+#include "framework64/video_player.h"
 
 typedef struct {
     fw64AssetDatabase* assets;
@@ -20,4 +21,5 @@ typedef struct {
     fw64Modules* modules;
     fw64SaveFile* save_file;
     fw64Time* time;
+    fw64VideoPlayer* video_player;
 } fw64Engine;

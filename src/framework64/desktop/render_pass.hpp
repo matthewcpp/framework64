@@ -60,6 +60,7 @@ public:
     float camera_near = 0, camera_far = 1;
 
     fw64RenderQueue render_queue;
+    fw64VideoPlayer* video_player = nullptr;
     LightingInfo lighting_info;
 
     std::array<float, 4> fog_color = {0.6f, 0.6f, 0.6f, 1.0f};

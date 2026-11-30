@@ -37,6 +37,15 @@ set(platform_source_files
     texture_info_uniform.hpp
     uniform_block.hpp uniform_block.cpp
     unlit_shader.hpp unlit_shader.cpp
+    video_player.hpp video_player.cpp
+    video_shader.hpp video_shader.cpp
+
+    pl_mpeg/pl_mpeg.h
+    pl_mpeg/pl_mpeg_datasource.h pl_mpeg/pl_mpeg_impl.c
 )
+
+# pl_mpeg is a vendored library which is not warning clean with the settings used for the framework64 target
+# Note: TARGET_DIRECTORY is required because source file properties are scoped to the directory where the target is created
+set_source_files_properties(pl_mpeg/pl_mpeg_impl.c TARGET_DIRECTORY framework64 PROPERTIES COMPILE_OPTIONS $<IF:$<C_COMPILER_ID:MSVC>,/w,-w>)
 
 target_sources(framework64 PRIVATE ${platform_source_files})

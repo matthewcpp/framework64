@@ -10,6 +10,7 @@
 #include "framework64/mesh_instance.h"
 #include "framework64/skinned_mesh_instance.h"
 #include "framework64/sprite_batch.h"
+#include "framework64/video_player.h"
 
 typedef struct fw64RenderPass fw64RenderPass;
 
@@ -53,6 +54,11 @@ void fw64_renderpass_set_clear_flags(fw64RenderPass* pass, fw64ClearFlags flags)
 void fw64_renderpass_set_clear_color(fw64RenderPass* pass, uint8_t r, uint8_t g, uint8_t b);
 
 void fw64_renderpass_draw_sprite_batch(fw64RenderPass* renderpass, fw64SpriteBatch* text_batch);
+
+/** Draws the current frame of the video player.  Only a single video can be drawn per renderpass.
+ * The video is drawn before any sprite batches in the renderpass. */
+void fw64_renderpass_draw_video(fw64RenderPass* renderpass, fw64VideoPlayer* video_player);
+
 void fw64_renderpass_draw_static_mesh(fw64RenderPass* renderpass, fw64MeshInstance* mesh_instance);
 void fw64_renderpass_draw_skinned_mesh(fw64RenderPass* renderpass, fw64SkinnedMeshInstance* skinned_mesh_instance);
 

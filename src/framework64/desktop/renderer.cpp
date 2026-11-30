@@ -195,6 +195,10 @@ void fw64Renderer::drawRenderPass(fw64RenderPass* renderpass) {
     drawMeshesFromQueue(renderpass, FW64_SHADING_MODE_LINE);
     drawMeshesFromQueue(renderpass, FW64_SHADING_MODE_UNLIT_TRANSPARENT_TEXTURED);
 
+    if (renderpass->video_player) {
+        drawVideo(renderpass->video_player);
+    }
+
     if (!fw64_dynamic_vector_is_empty(&renderpass->render_queue.sprite_batches)) {
         glDisable(GL_DEPTH_TEST);
 
@@ -223,6 +227,39 @@ void fw64Renderer::drawSpriteBatch(fw64SpriteBatch* sprite_batch) {
             glBindVertexArray(0);
         }
     }
+}
+
+void fw64Renderer::drawVideo(fw64VideoPlayer* video_player) {
+    if (!video_player->hasFrameToDraw()) {
+        return;
+    }
+
+    glDisable(GL_DEPTH_TEST);
+
+    float matrix[16];
+    matrix_set_identity(matrix);
+
+    updateMeshTransformBlock(matrix);
+    setActiveShader(video_player->shader_program);
+
+    const std::array<GLint, 3> sampler_locations = {
+        video_player->shader_program->y_texture_location,
+        video_player->shader_program->cb_texture_location,
+        video_player->shader_program->cr_texture_location
+    };
+
+    for (size_t i = 0; i < sampler_locations.size(); i++) {
+        glActiveTexture(GL_TEXTURE0 + static_cast<GLenum>(i));
+        glBindTexture(GL_TEXTURE_2D, video_player->plane_textures[i]);
+        glUniform1i(sampler_locations[i], static_cast<GLint>(i));
+    }
+
+    glBindVertexArray(video_player->gl_vertex_array_object);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glBindVertexArray(0);
+
+    // other shaders assume that texture unit 0 is active
+    glActiveTexture(GL_TEXTURE0);
 }
 
 void fw64Renderer::updateMeshTransformBlock(float* matrix) {

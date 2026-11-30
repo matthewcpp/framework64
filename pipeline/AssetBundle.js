@@ -44,6 +44,7 @@ class AssetBundle {
         Scene: "scene",
         SkinnedMesh: "skinnedmesh",
         SoundBank: "soundbank",
+        Video: "video",
     }
 
     addAnimationData(assetPath, assetName = null) {
@@ -80,6 +81,10 @@ class AssetBundle {
 
     addSoundBank(assetPath, assetName = null) {
         return this._addAsset(AssetBundle.AssetType.SoundBank, assetPath, assetName);
+    }
+
+    addVideo(assetPath, assetName = null) {
+        return this._addAsset(AssetBundle.AssetType.Video, assetPath, assetName);
     }
 
     withoutDefiningAssets(func) {

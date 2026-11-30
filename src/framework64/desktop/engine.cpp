@@ -6,6 +6,7 @@
 #include "framework64/desktop/input.hpp"
 #include "framework64/desktop/modules.hpp"
 #include "framework64/desktop/renderer.hpp"
+#include "framework64/desktop/video_player.hpp"
 
 #include <SDL2/SDL_image.h>
 #include <SDL2/SDL_mixer.h>
@@ -41,7 +42,8 @@ bool Engine::init(Settings const & app_settings) {
         return false;
     }
 
-    result = Mix_OpenAudio(MIX_DEFAULT_FREQUENCY, MIX_DEFAULT_FORMAT, 2, 1024);
+    // Note: allowed changes is 0 to ensure the mixer runs at the exact sample rate the asset pipeline encodes video audio with.
+    result = Mix_OpenAudioDevice(44100, MIX_DEFAULT_FORMAT, 2, 1024, nullptr, 0);
     if (result) {
         std::cout << "Failed to initialize audio output" << std::endl;
         return false;
@@ -81,6 +83,9 @@ bool Engine::init(Settings const & app_settings) {
         return false;
     }
 
+    video_player = new fw64VideoPlayer(*shader_cache, *audio);
+    video_player->init();
+
     input->init(*n64_input_interface, *time);
     input->setController0KeyboardEmulation(settings.controller0KeyoardEmulation);
     save_file->init(save_file_path, settings.save_file_type);
@@ -99,6 +104,7 @@ void Engine::update(float time_delta, float accumulator_progress) {
     time->total_time += time_delta;
 
     save_file->update(time_delta);
+    video_player->update();
 }
 
 }

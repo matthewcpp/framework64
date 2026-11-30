@@ -24,6 +24,7 @@ fw64RenderPass::~fw64RenderPass() {
 
 void fw64RenderPass::begin() {
     fw64_render_queue_clear(&render_queue);
+    video_player = nullptr;
     is_active = true;
 }
 
@@ -94,6 +95,12 @@ void fw64_renderpass_draw_sprite_batch(fw64RenderPass* renderpass, fw64SpriteBat
     assert(renderpass->is_active);
 
     fw64_render_queue_enqueue_sprite_batch(&renderpass->render_queue, sprite_batch);
+}
+
+void fw64_renderpass_draw_video(fw64RenderPass* renderpass, fw64VideoPlayer* video_player) {
+    assert(renderpass->is_active);
+
+    renderpass->video_player = video_player;
 }
 
 void fw64_renderpass_draw_static_mesh(fw64RenderPass* renderpass, fw64MeshInstance* mesh_instance) {

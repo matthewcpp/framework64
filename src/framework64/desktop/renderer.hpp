@@ -10,6 +10,7 @@
 #include "framework64/desktop/shader_cache.hpp"
 #include "framework64/desktop/sprite_batch.hpp"
 #include "framework64/desktop/uniform_block.hpp"
+#include "framework64/desktop/video_player.hpp"
 
 #include <SDL2/SDL.h>
 
@@ -43,6 +44,7 @@ private:
 
 private:
     void drawSpriteBatch(fw64SpriteBatch* spritebatch);
+    void drawVideo(fw64VideoPlayer* video_player);
     void drawMeshesFromQueue(fw64RenderPass* renderpass, fw64ShadingMode index);
     void drawRenderPass(fw64RenderPass* renderpass);
 
