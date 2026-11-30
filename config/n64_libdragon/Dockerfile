@@ -9,16 +9,16 @@ ENV FW64_DOCKER_CONTAINER="n64_libdragon"
 ENV N64_INST=/opt/libdragon
 ENV T3D_INST=/opt/tiny3d
 
-ARG LIBDRAGON_TOOLCHAIN_URL="https://github.com/DragonMinded/libdragon/releases/download/toolchain-continuous-prerelease/gcc-toolchain-mips64-x86_64.deb"
-ARG NODE_MAJOR_VERSION=22
+ARG LIBDRAGON_TOOLCHAIN_URL="https://github.com/n64brew/libdragon/releases/download/toolchain-continuous-prerelease/gcc-toolchain-mips64-x86_64.deb"
+ARG NODE_MAJOR_VERSION=24
 
-# Libdragon - preview - 07/02/2026
-ARG LIBDRAGON_GIT_REPO=https://github.com/DragonMinded/libdragon.git
-ARG LIBDRAGON_GIT_COMMIT=a21e58869eec8e944593aa07ebdeeaadc88e3319
+# Libdragon - preview - 10/05/2026
+ARG LIBDRAGON_GIT_REPO=https://github.com/n64brew/libdragon.git
+ARG LIBDRAGON_GIT_COMMIT=f26e1c16145e4d6ad7e391e1306513d684083c02
 
-# Tiny3d - main - 06/18/2026
+# Tiny3d - main - 11/25/2026
 ARG TINY3D_GIT_REPO=https://github.com/HailToDodongo/tiny3d.git
-ARG TINY3D_GIT_COMMIT=7f5773f64a0cc8709d9126aa52da16d07c696cc2
+ARG TINY3D_GIT_COMMIT=2f509c470d7c031cd0f433fbe76806372432acf8
 
 # framework64 for package.json only - main - 06/29/2026
 ARG FRAMEWORK64_GIT_REPO="https://raw.githubusercontent.com/matthewcpp/framework64"
