@@ -3,11 +3,24 @@
 
 
 # Note: we use noble here due to failures with later LTS versions on Apple silicon
+
+# Build stage for ffmpeg-hvqm2. Only the installed binaries are copied into the final image.
+from ubuntu:noble AS ffmpeg-builder
+
+RUN apt-get update && \
+    DEBIAN_FRONTEND="noninteractive" apt-get install -y --no-install-recommends ca-certificates build-essential nasm pkg-config git zlib1g-dev && \
+    rm -rf /var/lib/apt/lists/*
+
+RUN git clone --depth 1 https://github.com/theogbob/ffmpeg-hvqm2.git /tmp/ffmpeg-hvqm2 && cd /tmp/ffmpeg-hvqm2/ffmpeg && \
+    ./configure --prefix=/opt/ffmpeg-hvqm2 --enable-gpl --disable-autodetect --enable-zlib --disable-ffplay --disable-doc && \
+    make -j"$(nproc)" && \
+    make install
+
 from ubuntu:noble
 
 ENV FW64_DOCKER_CONTAINER="n64_libultra"
 
-ENV PATH=/opt/crashsdk/bin:/etc/n64/usr/sbin:${PATH}
+ENV PATH=/opt/crashsdk/bin:/etc/n64/usr/sbin:/opt/ffmpeg-hvqm2/bin:${PATH}
 ENV N64_LIBGCCDIR=/opt/crashsdk/lib/gcc/mips64-elf/12.2.0
 
 ARG NODE_MAJOR_VERSION=24
@@ -35,5 +48,9 @@ RUN apt-get update && \
     echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODE_MAJOR_VERSION}.x nodistro main" | tee /etc/apt/sources.list.d/nodesource.list && \
     apt-get update && apt-get install -y nodejs && \
     rm -rf /var/lib/apt/lists/* 
+
+COPY --from=ffmpeg-builder /opt/ffmpeg-hvqm2/bin /opt/ffmpeg-hvqm2/bin
+# Fail the build if ffmpeg depends on a shared library missing from this image
+RUN ! ldd /opt/ffmpeg-hvqm2/bin/ffmpeg /opt/ffmpeg-hvqm2/bin/ffprobe | grep "not found"
 
 RUN mkdir /opt/framework64 && cd /opt/framework64 && wget ${FRAMEWORK64_GIT_REPO}/${FRAMEWORK64_GIT_COMMIT}/package.json && npm install
