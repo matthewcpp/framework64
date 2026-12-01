@@ -38,9 +38,9 @@ void fw64_n64_audio_update(fw64Audio* audio) {
     for (int i = 0; i < audio->active_sound_channel_count; i++) {
         nuAuSndPlayerSetSound(audio->active_sound_channels[i]);
         s32 state =  nuAuSndPlayerGetState();
-        if (state != AL_PLAYING) {
-            audio->active_sound_channels[i] = audio->active_sound_channel_count - 1;
-            audio->active_sound_channel_count -=1;
+        if (state == AL_STOPPED || state == AL_STOPPING) {
+            audio->active_sound_channels[i] = audio->active_sound_channels[audio->active_sound_channel_count - 1];
+            audio->active_sound_channel_count -= 1;
             i -= 1;
         }
     }
@@ -108,7 +108,7 @@ void fw64_audio_stop_sound(fw64Audio* audio, int handle) {
 
     for (int i = 0; i < audio->active_sound_channel_count; i++) {
         if (audio->active_sound_channels[i] == handle) {
-            audio->active_sound_channels[i] = audio->active_sound_channel_count - 1;
+            audio->active_sound_channels[i] = audio->active_sound_channels[audio->active_sound_channel_count - 1];
             audio->active_sound_channel_count -=1;
             break;
         }
