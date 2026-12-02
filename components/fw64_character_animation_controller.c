@@ -3,10 +3,16 @@
 #include <framework64/log.h>
 #include <framework64/matrix.h>
 
+#include <string.h>
+
 typedef enum {
     FW64_CHARACTER_ANIMATION_CONTROLLER_FLAG_NONE = 0,
     FW64_CHARACTER_ANIMATION_CONTROLLER_FLAG_RUNNING_IN_AIR = 1
 }fw64CharacterAnimationControllerFlags;
+
+void fw64_character_animation_ids_init(fw64CharacterAnimationIds* ids) {
+    memset(ids, 255, sizeof(fw64CharacterAnimationIds));
+}
 
 #define FW64_CHARACTER_ANIMATION_CONTROLLER_DEFAULT_FALL_TRANSITION_THRESHOLD 0.25
 

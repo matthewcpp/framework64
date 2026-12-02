@@ -23,6 +23,9 @@ typedef struct {
     fw64AnimationId ladder_enter_top;
 } fw64CharacterAnimationIds;
 
+/** Initializes all animations to invalid. */
+void fw64_character_animation_ids_init(fw64CharacterAnimationIds* ids);
+
 struct fw64CharacterAnimationController{
     fw64CharacterAnimationIds animations;
     fw64Character* character;
