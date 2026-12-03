@@ -111,4 +111,6 @@ void fw64_third_person_camera_reset(fw64ThirdPersonCamera* cam) {
     Vec3 target_back, forward = vec3_forward();
     fw64_transform_back(&cam->character->node->transform, &target_back);
     cam->rotation_y = (atan2f(target_back.z, target_back.x) - atan2f(forward.z, forward.x)) * (180.0f / M_PI);
+
+    vec3_set(&cam->target_offset, 0.0f, cam->character->size.y, 0.0f); // focus on character's head
 }
