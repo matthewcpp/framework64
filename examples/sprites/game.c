@@ -1,7 +1,6 @@
 #include "game.h"
 
 #include "framework64/matrix.h"
-#include "framework64/util/renderpass_util.h"
 
 #include "assets/assets.h"
 
@@ -12,7 +11,7 @@ void game_init(Game* game, fw64Engine* engine) {
 
     game->engine = engine;
     game->render_pass = fw64_renderpass_create(fw64_displays_get_primary(engine->displays), allocator);
-    fw64_renderpass_util_ortho2d(game->render_pass);
+    fw64_renderpass_set_ortho2d(game->render_pass);
     fw64_renderpass_set_clear_color(game->render_pass, 0, 0, 255);
 
     game->sprite_batch = fw64_spritebatch_create(2, allocator);

@@ -1,6 +1,5 @@
 #include "fw64_asset_viewer.h"
 
-#include "framework64/util/renderpass_util.h"
 #include "framework64/util/text_util.h"
 
 #include <string.h>
@@ -126,7 +125,7 @@ void unknown_state_init(fw64AssetViewerUnknownState* state, const char* message,
     state->spritebatch = fw64_spritebatch_create(1, &state->base.allocator.interface);
     IVec2 viewport_size = fw64_renderpass_get_viewport(state->base.renderpass)->size;
 
-    fw64_renderpass_util_ortho2d(state->base.renderpass);
+    fw64_renderpass_set_ortho2d(state->base.renderpass);
 
     fw64_spritebatch_begin(state->spritebatch);
     if (message) {

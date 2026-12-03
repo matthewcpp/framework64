@@ -34,7 +34,7 @@ set(common_source_files
     quat.h quat.c
     query.h query.c
     random.h random.c
-    render_pass.h
+    render_pass.h render_pass.c
     render_queue.h render_queue.c
     renderer.h
     scene.h scene.c
@@ -57,7 +57,6 @@ set(common_source_files
     util/mesh_data_itr.h
     util/mesh_editor.h
     util/quad.h util/quad.c
-    util/renderpass_util.h util/renderpass_util.c
     util/sparse_set.h util/sparse_set.c
     util/text_util.h util/text_util.c
     util/texture_util.h util/texture_util.c

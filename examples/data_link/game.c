@@ -4,7 +4,6 @@
 #include "framework64/log.h"
 
 #include "framework64/controller_mapping/n64.h"
-#include "framework64/util/renderpass_util.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -37,7 +36,7 @@ void game_init(Game* game, fw64Engine* engine) {
 
     game->spritebatch = fw64_spritebatch_create(1, allocator);
     game->renderpass = fw64_renderpass_create(display, allocator);
-    fw64_renderpass_util_ortho2d(game->renderpass);
+    fw64_renderpass_set_ortho2d(game->renderpass);
 
     message_list_init(game);
 

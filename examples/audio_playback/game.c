@@ -3,7 +3,6 @@
 #include "assets/music_bank_musicbank.h"
 
 #include "framework64/util/quad.h"
-#include "framework64/util/renderpass_util.h"
 #include "framework64/util/texture_util.h"
 #include "framework64/controller_mapping/n64.h"
 
@@ -98,7 +97,7 @@ static void ui_init(UI* ui, fw64Engine* engine) {
     ui->sprite_batch = fw64_spritebatch_create(1, allocator);
 
     ui->renderpass = fw64_renderpass_create(display, allocator);
-    fw64_renderpass_util_ortho2d(ui->renderpass);
+    fw64_renderpass_set_ortho2d(ui->renderpass);
 }
 
 static void ui_draw(UI* ui) {

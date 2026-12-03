@@ -5,7 +5,6 @@
 
 #include "framework64/controller_mapping/n64.h"
 #include "framework64/skinned_mesh_instance.h"
-#include "framework64/util/renderpass_util.h"
 
 #include <stdio.h>
 
@@ -145,7 +144,7 @@ void ui_init(Ui* ui, fw64Engine* engine, fw64SkinnedMeshInstance* skinned_mesh_i
     ui->font = fw64_assets_load_font(engine->assets, FW64_ASSET_font_Consolas12, allocator);
     ui->spritebatch = fw64_spritebatch_create(1, allocator);
     ui->renderpass = fw64_renderpass_create(display, allocator);
-    fw64_renderpass_util_ortho2d(ui->renderpass);
+    fw64_renderpass_set_ortho2d(ui->renderpass);
     fw64_renderpass_set_depth_testing_enabled(ui->renderpass, 0);
 
 }

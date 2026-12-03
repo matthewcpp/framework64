@@ -3,7 +3,6 @@
 
 #include "framework64/node.h"
 #include "framework64/util/quad.h"
-#include "framework64/util/renderpass_util.h"
 #include "framework64/util/texture_util.h"
 #include "framework64/controller_mapping/n64.h"
 
@@ -253,7 +252,7 @@ void ui_init(UI* ui, fw64Engine* engine, AudioState* audio_state) {
     ui->audio_state = audio_state;
 
     ui->renderpass = fw64_renderpass_create(display, allocator);
-    fw64_renderpass_util_ortho2d(ui->renderpass);
+    fw64_renderpass_set_ortho2d(ui->renderpass);
 }
 
 void ui_draw(UI* ui) {

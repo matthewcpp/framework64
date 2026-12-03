@@ -2,7 +2,6 @@
 #include "assets/assets.h"
 
 #include <framework64/matrix.h>
-#include <framework64/util/renderpass_util.h>
 
 #include "framework64/controller_mapping/n64.h"
 
@@ -115,7 +114,7 @@ void init_overlay(Game* game) {
 
     fw64_spritebatch_end(game->overlay.spritebatch);
 
-    fw64_renderpass_util_ortho2d(game->overlay.renderpass);
+    fw64_renderpass_set_ortho2d(game->overlay.renderpass);
 
     fw64_renderpass_begin(game->overlay.renderpass);
     fw64_renderpass_draw_sprite_batch(game->overlay.renderpass, game->overlay.spritebatch);

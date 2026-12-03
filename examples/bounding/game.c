@@ -6,7 +6,6 @@
 
 #include "framework64/matrix.h"
 #include "framework64/controller_mapping/n64.h"
-#include "framework64/util/renderpass_util.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -55,7 +54,7 @@ void game_init(Game* game, fw64Engine* engine) {
 
     fw64_debug_primitives_init(&game->debug_primtivies, engine, &config, allocator);
 
-    for (size_t i = 0; i < fw64_scene_get_node_count(game->scene); i++) {
+    for (uint32_t i = 0; i < fw64_scene_get_node_count(game->scene); i++) {
         fw64Node* node = fw64_scene_get_node(game->scene, i);
 
         if (node->layer_mask & FW64_layer_cubes && node->collider) {
@@ -162,7 +161,7 @@ void ui_init(Ui* ui, fw64Engine* engine, Penguin* penguin, fw64Scene* scene) {
     ui->font = fw64_assets_load_font(engine->assets, FW64_ASSET_font_Consolas12, allocator);
     ui->spritebatch = fw64_spritebatch_create(1, allocator);
     ui->renderpass = fw64_renderpass_create(fw64_displays_get_primary(engine->displays), allocator);
-    fw64_renderpass_util_ortho2d(ui->renderpass);
+    fw64_renderpass_set_ortho2d(ui->renderpass);
 }
 
 static const char* node_names[4] = {"Mesh Bounding", "None", "Custom Bounding", "Mesh Collider"};

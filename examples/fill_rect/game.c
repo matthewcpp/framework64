@@ -5,7 +5,6 @@
 #include "framework64/math.h"
 #include "framework64/matrix.h"
 #include "framework64/util/texture_util.h"
-#include "framework64/util/renderpass_util.h"
 #include "framework64/controller_mapping/n64.h"
 
 #include <stdio.h>
@@ -23,7 +22,7 @@ void game_init(Game* game, fw64Engine* engine) {
     fw64_renderpass_set_clear_color(game->renderpass, 100, 149, 237);
     fw64_renderpass_set_depth_testing_enabled(game->renderpass, 0);
 
-    fw64_renderpass_util_ortho2d(game->renderpass);
+    fw64_renderpass_set_ortho2d(game->renderpass);
 
     game->progress_bar.x = 40;
     game->progress_bar.width = 240;

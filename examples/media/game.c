@@ -2,7 +2,6 @@
 #include "assets/assets.h"
 
 #include "framework64/controller_mapping/n64.h"
-#include "framework64/util/renderpass_util.h"
 #include "framework64/util/text_util.h"
 
 #include <stdio.h>
@@ -95,7 +94,7 @@ void media_file_explorer_init(MediaFileExplorer* explorer, fw64Engine* engine, f
     fw64_media_file_picker_set_file_picked_callback(&explorer->file_picker, callback, arg);
 
     explorer->renderpass = fw64_renderpass_create(fw64_displays_get_primary(engine->displays), allocator);
-    fw64_renderpass_util_ortho2d(explorer->renderpass);
+    fw64_renderpass_set_ortho2d(explorer->renderpass);
 
     explorer->spritebatch = fw64_spritebatch_create(1, allocator);
     media_file_explorer_update_spritebatch(explorer);
@@ -179,7 +178,7 @@ void no_media_present_init(NoMediaPresent* no_media, fw64Engine* engine, fw64Fon
     fw64_spritebatch_end(no_media->spritebatch);
 
     no_media->renderpass = fw64_renderpass_create(display, allocator);
-    fw64_renderpass_util_ortho2d(no_media->renderpass);
+    fw64_renderpass_set_ortho2d(no_media->renderpass);
     fw64_renderpass_begin(no_media->renderpass);
     fw64_renderpass_draw_sprite_batch(no_media->renderpass, no_media->spritebatch);
     fw64_renderpass_end(no_media->renderpass);

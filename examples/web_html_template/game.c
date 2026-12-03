@@ -1,7 +1,6 @@
 #include "game.h"
 #include "assets/assets.h"
 #include "assets/music_bank_music.h"
-#include <framework64/util/renderpass_util.h>
 
 #include "framework64/controller_mapping/n64.h"
 
@@ -16,7 +15,7 @@ void game_init(Game* game, fw64Engine* engine) {
     fw64_audio_play_music(engine->audio, music_bank_music_gfaydark);
 
     game->renderpass = fw64_renderpass_create(fw64_displays_get_primary(engine->displays), allocator);
-    fw64_renderpass_util_ortho2d(game->renderpass);
+    fw64_renderpass_set_ortho2d(game->renderpass);
     game->spritebatch = fw64_spritebatch_create(1, allocator);
     game->font = fw64_assets_load_font(engine->assets, FW64_ASSET_font_Consolas12, allocator);
 }

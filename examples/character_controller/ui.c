@@ -1,6 +1,5 @@
 #include "ui.h"
 
-#include <framework64/util/renderpass_util.h>
 
 #include <stdio.h>
 
@@ -14,7 +13,7 @@ void ui_init(UI* ui, fw64Engine* engine, fw64Font* font, Player* player, fw64Col
     ui->player = player;
 
     ui->renderpass = fw64_renderpass_create(fw64_displays_get_primary(engine->displays), &bump_allocator->interface);
-    fw64_renderpass_util_ortho2d(ui->renderpass);
+    fw64_renderpass_set_ortho2d(ui->renderpass);
 
     ui->spritebatch = fw64_spritebatch_create(1, &bump_allocator->interface);
 

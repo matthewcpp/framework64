@@ -112,7 +112,7 @@ void setup_camera(Game* game) {
 }
 
 void game_update(Game* game){
-    for (size_t i = 0; i < fw64_scene_get_skinned_mesh_instance_count(&game->scene); i++) {
+    for (uint32_t i = 0; i < fw64_scene_get_skinned_mesh_instance_count(&game->scene); i++) {
         fw64_skinned_mesh_instance_update(fw64_scene_get_skinned_mesh_instance(&game->scene, i), game->engine->time->time_delta);
     }
     

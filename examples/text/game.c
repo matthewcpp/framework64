@@ -3,7 +3,6 @@
 
 #include "framework64/matrix.h"
 #include "framework64/controller_mapping/n64.h"
-#include "framework64/util/renderpass_util.h"
 
 #define PAN_SPEED 64.0f
 #define STICK_THRESHHOLD 0.15f
@@ -26,7 +25,7 @@ void game_init(Game* game, fw64Engine* engine) {
     set_active_font(game, 0);
 
     game->renderpass = fw64_renderpass_create(display, allocator);
-    fw64_renderpass_util_ortho2d(game->renderpass);
+    fw64_renderpass_set_ortho2d(game->renderpass);
 
     fw64_renderpass_begin(game->renderpass);
     fw64_renderpass_draw_sprite_batch(game->renderpass, game->sprite_batch);

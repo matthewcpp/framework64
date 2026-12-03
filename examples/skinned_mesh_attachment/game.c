@@ -2,7 +2,6 @@
 #include "assets/assets.h"
 #include "assets/figure_animation.h"
 
-#include "framework64/util/renderpass_util.h"
 #include "framework64/controller_mapping/n64.h"
 
 #include <stdio.h>
@@ -24,7 +23,7 @@ void game_init(Game* game, fw64Engine* engine) {
     Vec3 dir = {-0.57735f, 0.57735f, -0.57735f};
     fw64_renderpass_set_light_direction(game->renderpass[RENDERPASS_SCENE], 1, &dir);
     game->renderpass[RENDERPASS_UI] = fw64_renderpass_create(display, allocator);
-    fw64_renderpass_util_ortho2d(game->renderpass[RENDERPASS_UI]);
+    fw64_renderpass_set_ortho2d(game->renderpass[RENDERPASS_UI]);
     game->spritebatch = fw64_spritebatch_create(1, allocator);
 
     game->font = fw64_assets_load_font(engine->assets, FW64_ASSET_font_consolas12, allocator);
@@ -80,12 +79,12 @@ void game_init(Game* game, fw64Engine* engine) {
 void game_update(Game* game){
     update_selection(game);
 
-    for (size_t i = 0; i < fw64_scene_get_skinned_mesh_instance_count(&game->scene); i++) {
+    for (uint32_t i = 0; i < fw64_scene_get_skinned_mesh_instance_count(&game->scene); i++) {
         fw64_skinned_mesh_instance_update(fw64_scene_get_skinned_mesh_instance(&game->scene, i), game->engine->time->time_delta);
     }
 
     // ensure that the meshes attached to the skeleton are updated each frame
-    for (size_t i = 0; i < SELECT_COUNT; i++) {
+    for (uint32_t i = 0; i < SELECT_COUNT; i++) {
         fw64_mesh_instance_update(game->select_nodes[i]->mesh_instance);
     }
 

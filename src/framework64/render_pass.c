@@ -1,8 +1,8 @@
-#include "framework64/util/renderpass_util.h"
+#include "framework64/render_pass.h"
 
 #include "framework64/matrix.h"
 
-void fw64_renderpass_util_ortho2d(fw64RenderPass* renderpass) {
+void fw64_renderpass_set_ortho2d(fw64RenderPass* renderpass) {
     const fw64Viewport* viewport = fw64_renderpass_get_viewport(renderpass);
     Vec2 viewport_size = {(float)viewport->size.x, (float)viewport->size.y};
 

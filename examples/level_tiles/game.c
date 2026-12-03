@@ -176,11 +176,11 @@ void tiles_load_next_tile(Tiles* tiles, int scene_index){
     // update transform and components
     // TODO: is there a less manual way to accomplish this?
     fw64_node_update(root_node);
-    for (size_t i = 0; i < fw64_scene_get_collider_count(tile->scene); i++) {
+    for (uint32_t i = 0; i < fw64_scene_get_collider_count(tile->scene); i++) {
         fw64_collider_update(fw64_scene_get_collider(tile->scene, i));
     }
 
-    for (size_t i = 0; i < fw64_scene_get_mesh_instance_count(tile->scene); i++) {
+    for (uint32_t i = 0; i < fw64_scene_get_mesh_instance_count(tile->scene); i++) {
         fw64_mesh_instance_update(fw64_scene_get_mesh_instance(tile->scene, i));
     }
 

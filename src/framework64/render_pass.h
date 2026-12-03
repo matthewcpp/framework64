@@ -74,6 +74,9 @@ void fw64_renderpass_set_light_direction(fw64RenderPass* renderpass, int index, 
 void fw64_renderpass_set_light_color(fw64RenderPass* renderpass, int index, fw64ColorRGBA8 color);
 void fw64_renderpass_set_lighting_ambient_color(fw64RenderPass* renderpass, fw64ColorRGBA8 color);
 
+/** Sets an ortho2d camera projection using the current viewport of the renderpass. */
+void fw64_renderpass_set_ortho2d(fw64RenderPass* renderpass);
+
 #ifdef __cplusplus
 }
 #endif

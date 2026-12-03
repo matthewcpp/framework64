@@ -160,7 +160,6 @@
         "n64.h": "c",
         "layers.h": "c",
         "scene_bounding_example.h": "c",
-        "renderpass_util.h": "c",
         "scene.h": "c",
         "collision.h": "c",
         "text_util.h": "c",

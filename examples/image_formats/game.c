@@ -2,7 +2,6 @@
 #include "assets/assets.h"
 
 #include "framework64/controller_mapping/n64.h"
-#include "framework64/util/renderpass_util.h"
 #include "framework64/util/texture_util.h"
 
 #include <stdio.h>
@@ -22,7 +21,7 @@ void game_init(Game* game, fw64Engine* engine) {
 
     game->spritebatch = fw64_spritebatch_create(1, allocator);
     game->renderpass = fw64_renderpass_create(display, allocator);
-    fw64_renderpass_util_ortho2d(game->renderpass);
+    fw64_renderpass_set_ortho2d(game->renderpass);
     fw64_renderpass_set_clear_color(game->renderpass, 100, 100, 100);
 
     game->font = fw64_assets_load_font(engine->assets, FW64_ASSET_font_header, allocator);

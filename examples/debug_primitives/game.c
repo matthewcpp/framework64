@@ -3,7 +3,6 @@
 #include "assets/scene_debug_primitives.h"
 #include "assets/scene_wire_primitives.h"
 
-#include <framework64/util/renderpass_util.h>
 #include <framework64/math.h>
 
 #include "framework64/controller_mapping/n64.h"
@@ -137,7 +136,7 @@ void ui_init(UI* ui, fw64Engine* engine, fw64Scene* scene, fw64DebugPrimitives* 
     ui->scene = scene;
     ui->debug_primitives = debug_primitives;
     ui->renderpass = fw64_renderpass_create(display, allocator);
-    fw64_renderpass_util_ortho2d(ui->renderpass);
+    fw64_renderpass_set_ortho2d(ui->renderpass);
 
     ui->font = fw64_assets_load_font(engine->assets, FW64_ASSET_font_Consolas12, allocator);
     fw64_transform_editor_init(&ui->editor, engine, ui->font, NULL, allocator);

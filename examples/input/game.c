@@ -4,7 +4,6 @@
 #include <stdio.h>
 
 #include "framework64/controller_mapping/n64.h"
-#include "framework64/util/renderpass_util.h"
 
 static void controller_info_init(ControllerInfo* info, fw64Engine* engine, Assets* assets, int index, float viewport_x, float viewport_y);
 static void controller_info_update(ControllerInfo* info);
@@ -58,7 +57,7 @@ void controller_info_init(ControllerInfo* info, fw64Engine* engine, Assets* asse
     fw64_viewport_set_relative_to_display(&viewport, display, &viewport_pos, &viewport_size);
 
     fw64_renderpass_set_viewport(info->renderpass, &viewport);
-    fw64_renderpass_util_ortho2d(info->renderpass);
+    fw64_renderpass_set_ortho2d(info->renderpass);
 
 }
 

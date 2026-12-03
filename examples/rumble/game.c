@@ -3,7 +3,6 @@
 
 #include "framework64/math.h"
 #include "framework64/random.h"
-#include "framework64/util/renderpass_util.h"
 #include "framework64/util/quad.h"
 
 #include "framework64/controller_mapping/n64.h"
@@ -44,7 +43,7 @@ void game_init(Game* game, fw64Engine* engine) {
     fw64_renderpass_set_camera(game->renderpasses[RENDER_PASS_SCENE], &camera);
 
     game->renderpasses[RENDER_PASS_UI] = fw64_renderpass_create(display, allocator);
-    fw64_renderpass_util_ortho2d(game->renderpasses[RENDER_PASS_UI]);
+    fw64_renderpass_set_ortho2d(game->renderpasses[RENDER_PASS_UI]);
 
     set_shake_speed(game);
     game->shake_time = 0.0f;

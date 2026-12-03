@@ -5,7 +5,6 @@
 #include "framework64/collision.h"
 #include "framework64/math.h"
 #include "framework64/util/mesh_data_itr.h"
-#include "framework64/util/renderpass_util.h"
 #include "framework64/util/texture_util.h"
 
 #include "framework64/controller_mapping/n64.h"
@@ -123,7 +122,7 @@ void ui_init(Ui* ui, fw64Engine* engine, FogSettings* settings) {
 
     ui->spritebatch = fw64_spritebatch_create(2, allocator);
     ui->renderpass = fw64_renderpass_create(display, allocator);
-    fw64_renderpass_util_ortho2d(ui->renderpass);
+    fw64_renderpass_set_ortho2d(ui->renderpass);
 
     fw64_ui_navigation_init(&ui->nav, engine->input, 0);
     ui_update_spritebatch(ui);
@@ -221,7 +220,7 @@ void ui_draw(Ui* ui) {
 static void fog_settings_init(FogSettings* settings, fw64Renderer* renderer, fw64RenderPass* renderpass) {
     settings->enabled = 1;
     fw64_color_rgba8_set(&settings->color, 51, 187, 255, 255);
-    settings->begin = 0.8;
+    settings->begin = 0.8f;
     settings->end = 1.0;
     settings->renderer = renderer;
     settings->renderpass = renderpass;

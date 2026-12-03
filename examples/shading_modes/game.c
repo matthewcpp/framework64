@@ -3,7 +3,6 @@
 #include "assets/assets.h"
 
 #include "framework64/controller_mapping/n64.h"
-#include "framework64/util/renderpass_util.h"
 #include "framework64/util/text_util.h"
 
 typedef enum {
@@ -66,7 +65,7 @@ void game_init(Game* game, fw64Engine* engine) {
     game->spritebatch = fw64_spritebatch_create(1, allocator);
     game->renderpasses[RENDER_PASS_SCENE] = fw64_renderpass_create(display, allocator);
     game->renderpasses[RENDER_PASS_UI] = fw64_renderpass_create(display, allocator);
-    fw64_renderpass_util_ortho2d(game->renderpasses[RENDER_PASS_UI]);
+    fw64_renderpass_set_ortho2d(game->renderpasses[RENDER_PASS_UI]);
 
     fw64_headlight_init(&game->headlight, game->renderpasses[RENDER_PASS_SCENE], 0, &camera_node->transform);
 
