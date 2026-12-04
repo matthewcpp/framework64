@@ -105,17 +105,17 @@ static int _resolve_triangle_collision(fw64Character* character, fw64CollisionTr
     }
 
     // 3. Velocity Deflection (Sliding)
+    // Preserve speed while running up slopes by normalizing and scaling the projected
+    // vector to have the same length as our original speed
     float dot_product = vec3_dot(&character->velocity, &push_out_normal);
     
-    if (dot_product < 0.0f) {
+    if (fw64_character_is_on_ground(character) && dot_product < 0.0f) {
         float original_speed = vec3_length(&character->velocity);
 
         Vec3 rejection;
         vec3_scale(&push_out_normal, dot_product, &rejection);
         vec3_subtract(&character->velocity, &rejection, &character->velocity);
 
-        // Preserve speed while running up slopes by normalizing and scaling the projected
-        // vector to have the same length as our original speed
         if (original_speed > 0.0001f) {
             vec3_normalize(&character->velocity);
             vec3_scale(&character->velocity, original_speed, &character->velocity);
