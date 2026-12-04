@@ -92,6 +92,8 @@ int fw64_collision_test_moving_spheres(Vec3* ca, float ra, Vec3* va, Vec3* cb, f
 
 void fw64_collision_get_normal_box_point(Vec3* point, Box* box, Vec3* out_normal);
 
+int fw64_collision_spheres_overlap(const Vec3* center1, float radius1, const Vec3* center2, float radius2);
+
 #ifdef __cplusplus
 }
 #endif

@@ -28,8 +28,8 @@ extern "C" {
 int fw64_collision_mesh_load_from_datasource(fw64CollisionMesh* collision_mesh, fw64DataSource* data_source, fw64Allocator* allocator);
 void fw64_collision_mesh_uninit(fw64CollisionMesh* collision_mesh, fw64Allocator* allocator);
 
-int fw64_collision_mesh_test_sphere(const fw64CollisionMesh* collision_mesh, fw64Transform* transform, Vec3* center, float radius, Vec3* out_point);
-int fw64_collision_mesh_test_ray(const fw64CollisionMesh* collision_mesh, fw64Transform* transform, Vec3* origin, Vec3* direction, Vec3* out_point, float* out_dist);
+int fw64_collision_mesh_test_sphere(const fw64CollisionMesh* collision_mesh, const fw64Transform* transform, const Vec3* center, float radius, Vec3* out_point);
+int fw64_collision_mesh_test_ray(const fw64CollisionMesh* collision_mesh, const fw64Transform* transform, const Vec3* origin, const Vec3* direction, Vec3* out_point, float* out_dist);
 
 #define fw64_collision_mesh_get_triangle_count(collision_mesh) ((collision_mesh)->element_count / 3)
 

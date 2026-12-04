@@ -249,7 +249,7 @@ class CollisionGeometry {
         let degenerateCount = 0;
         for (const node of scene.nodes) {
             // we can filter out nodes which do not need static geometry built.
-            if (node.mesh === N64Node.NoMesh || node.collider == N64Node.NoCollider || node.collisionType == N64Node.CollisionType.Dynamic) {
+            if (node.mesh === N64Node.NoMesh || node.collisionType !== N64Node.CollisionType.Static) {
                 continue;
             }
 

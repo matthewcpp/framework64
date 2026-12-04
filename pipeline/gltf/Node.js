@@ -2,19 +2,36 @@ const glMatrix = require("gl-matrix");
 
 class N64Node {
 
-    // this needs to correspond to fw64ColliderType in collider.h
+    /**
+     * The Type of collision shpe to create for this node at runtime.
+     * this needs to correspond to fw64ColliderType in collider.h
+     */
     static ColliderType = {
         Box: 0,
         Sphere: 1,
         CollisionMesh: 2
     };
 
+    /**
+     * This relates to but is logicially separate from ColliderType above in that it specifies
+     * How collision works for this node.
+     * Note this should match bpy.types.Object.f64_collision_type in the blender 
+     */
     static CollisionType = {
-        /** stationary world geometry */
-        Static: 0,
+        /** Static triangles to be processed by Collision and Render Geometry */
+        Static: 1,
 
-        /** synamic, movable geometry */
-        Dynamic: 1
+        /** Uses a box collider based on the mesh's bounding */
+        Mesh: 2,
+
+        /** Uses a custom defined bounding box */
+        Box: 3,
+
+        /** Uses a custom defined bounding sphere */
+        Sphere: 4,
+
+        /** No collision at all */
+        None: 5
     };
 
     /** Indicates that a node's pointer should be NULL */
@@ -26,7 +43,10 @@ class N64Node {
      */
     static MeshIgnored = 0xFFFFFFFE;
 
+    /** This indicates that a collider has not been set for this node */
     static UnspecifiedCollider = 0xFFFFFFFE;
+
+    /** Indicates that it was explciity set that this node should not have a collider */
     static NoCollider = 0xFFFFFFFF;
 
     name;
@@ -54,8 +74,14 @@ class N64Node {
 
     /** This holds the index into the parsed gltf data's mesh array */
     mesh = N64Node.NoMesh;
+
+    /** The collider value to write at runtime */
     collider = N64Node.UnspecifiedCollider;
+
+    /** The collision type set for this mesh */
     collisionType = N64Node.CollisionType.Static;
+
+    /** User defined value field */
     data = 0;
     layerMask = 1;
 

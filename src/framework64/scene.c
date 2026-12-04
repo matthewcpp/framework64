@@ -137,8 +137,9 @@ fw64Scene* fw64_scene_load_from_datasource(fw64DataSource* data_source, fw64Asse
                 box_encapsulate_box(&scene->bounding_box, &node->collider->bounding);
             }
             else if (collider_type == FW64_COLLIDER_SPHERE) {
-                // TODO: grab sphere out of the custom bounding volumes
-                // center stored in min, radius is max[0]
+                // center stored in min, radius is max.x
+                Box* container = custom_bounding_boxes + collider_index;
+                fw64_collider_init_sphere(collider, node, &container->min, container->max.x);
             }
             else if (collider_type == FW64_COLLIDER_COLLISION_MESH) {
                 fw64CollisionMesh* collision_mesh = fw64_static_vector_get_item(&scene->collision_meshes, (uint32_t)collider_index);

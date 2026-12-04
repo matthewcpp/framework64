@@ -668,3 +668,12 @@ float radius_sq = capsule->radius * capsule->radius;
 
     return 0;
 }
+
+int fw64_collision_spheres_overlap(const Vec3* center1, float radius1, const Vec3* center2, float radius2) {
+    float dx = center1->x - center2->x;
+    float dy = center1->y - center2->y;
+    float dz = center1->z - center2->z;
+    float sum = radius1 + radius2;
+
+    return dx * dx + dy * dy + dz * dz < sum * sum;
+}

@@ -145,15 +145,11 @@ class LevelParser {
                 const gltfChildNode = gltf.nodes[childIndex];
                 const nodeHasName = Object.hasOwn(gltfChildNode, "name");
 
-                // Note: currently custom bounding volumes are set using child nodes beginning with _boundingXXX.
-                // We do not want to parse that node in this case
                 if (nodeHasName) {
-                    if (gltfChildNode.name.startsWith("_boundingBox")) {
-                        this._getCustomBoundingBoxForNode(scene, gltfChildNode, node);
+                    // Note that nodes that are prefixed with '_' are special and should be skipped for traversal.
+                    // They will be parsed by specific functionality as needed.
+                    if (gltfChildNode.name.startsWith("_")) {
                         continue;
-                    } else if (gltfChildNode.name.startsWith("_boundingSphere")) {
-                        this._getCustomBoundingSphereForNode(scene, gltfChildNode, node);
-                        continue
                     }
                 }
 
@@ -161,6 +157,8 @@ class LevelParser {
             }
         }
 
+        // If we got here and no explicit value was set for the collider, we want to make sure to write the NoCollider value so the
+        // runtime loader knows nothing is needed
         if (node.collider === N64Node.UnspecifiedCollider) {
             node.collider = N64Node.NoCollider
         }
@@ -284,8 +282,30 @@ class LevelParser {
         }
 
         if (Object.hasOwn(extras, "collisionType")) {
-            if (extras.collisionType.toLowerCase() === "dynamic") {
-                node.collisionType = N64Node.CollisionType.Dynamic;
+            const collisionType = extras.collisionType.toLowerCase();
+            switch(collisionType) {
+                case "static":
+                    node.collisionType = N64Node.CollisionType.Static;
+                    break;
+                case "sphere":
+                    this._getCustomBoundingSphereForNode(scene, node, gltfNode);
+                    node.collisionType = N64Node.CollisionType.Sphere;
+                    break;
+                case "box":
+                    this._getCustomBoundingBoxForNode(scene, node, gltfNode);
+                    node.collisionType = N64Node.CollisionType.Box;
+                    break;
+                case "mesh":
+                    node.collisionType = N64Node.CollisionType.Mesh;
+                    node.collider = N64Node.ColliderType.Box | (GLTFLoader.BoxColliderUseMeshBounding);
+                    break;
+                case "none":
+                    node.collisionType = N64Node.CollisionType.None;
+                    node.collider = N64Node.NoCollider;
+                    break;
+
+                default:
+                    throw new Error(`Unknown collision type for node '${node.name}: ${collisionType}'`);
             }
         }
 
@@ -328,7 +348,13 @@ class LevelParser {
     }
 
     /** Precondition: node has its trasnform values set*/
-    _getCustomBoundingBoxForNode(scene, gltfBoundingNode, node) {
+    _getCustomBoundingBoxForNode(scene, node, gltfNode) {
+        const gltfBoundingNode = GLTFUtil.findChildNodeStartingWith(this.gltfData, gltfNode, "_boundingBox");
+
+        if (gltfBoundingNode === null) {
+            throw new Error(`Node '${node.name} declares collisionType of 'box' but does not have a child named '_boundingBox'`);
+        }
+
         const center = Object.hasOwn(gltfBoundingNode, "translation") ? gltfBoundingNode.translation : [0.0, 0.0, 0.0];
         const extents = Object.hasOwn(gltfBoundingNode, "scale") ? gltfBoundingNode.scale : [1.0, 1.0, 1.0];
         
@@ -341,7 +367,13 @@ class LevelParser {
     }
 
     /** bounding spheres will use the same storage as boxes just to keep things simpler, result is two extra non used floats */
-    _getCustomBoundingSphereForNode(scene, gltfBoundingNode, node) {
+    _getCustomBoundingSphereForNode(scene, node, gltfNode) {
+        const gltfBoundingNode = GLTFUtil.findChildNodeStartingWith(this.gltfData, gltfNode, "_boundingSphere");
+
+        if (gltfBoundingNode === null) {
+            throw new Error(`Node '${node.name} declares collisionType of 'box' but does not have a child named '_boundingSphere'`);
+        }
+
         const center = Object.hasOwn(gltfBoundingNode, "translation") ? gltfBoundingNode.translation : [0.0, 0.0, 0.0];
         const scale = Object.hasOwn(gltfBoundingNode, "scale") ? gltfBoundingNode.scale : [1.0, 1.0, 1.0];
 
@@ -360,11 +392,6 @@ class LevelParser {
 
         node.mesh = scene.bundleMeshIndex(gltfNode.mesh);
         scene.meshInstanceCount += 1;
-
-        // TODO: do we actually want to do this? this should maybe be done explicitly?
-        if (node.collider === N64Node.UnspecifiedCollider) {
-            node.collider = N64Node.ColliderType.Box | (GLTFLoader.BoxColliderUseMeshBounding);
-        }
     }
 }
 
