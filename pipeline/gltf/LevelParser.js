@@ -139,7 +139,7 @@ class LevelParser {
         this._parseNodeMesh(scene, gltfNode, node);
 
         // if this node has a specific type we will not recusrively parse it.
-        // Dealing with it's hierarchy will be left as an exersice to a downstream class or pplugin
+        // Dealing with it's hierarchy will be left as an exersice to a downstream class or plugin
         if (Object.hasOwn(gltfNode, "children") && node.nodeType === null) {
             for (const childIndex of gltfNode.children) {
                 const gltfChildNode = gltf.nodes[childIndex];
@@ -290,12 +290,16 @@ class LevelParser {
         }
 
         if (Object.hasOwn(extras, "nodeType")) {
-            node.nodeType = extras.nodeType.toLowerCase();
+            const nodeTypeName = extras.nodeType.toLowerCase();
 
-            if (scene.nodeTypes.has(node.nodeType)) {
-                scene.nodeTypes.get(node.nodeType).push(node);
-            } else {
-                scene.nodeTypes.set(node.nodeType, [node]);
+            if (nodeTypeName !== "default") {
+                node.nodeType = nodeTypeName;
+
+                if (scene.nodeTypes.has(node.nodeType)) {
+                    scene.nodeTypes.get(node.nodeType).push(node);
+                } else {
+                    scene.nodeTypes.set(node.nodeType, [node]);
+                }
             }
         }
     }
