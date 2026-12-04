@@ -53,6 +53,97 @@ def get_layer_items(self, context):
 def update_node_type(self, context):
     self["nodeType"] = self.f64_node_type
 
+BOUNDING_BOX_NAME = "_boundingBox"
+BOUNDING_SPHERE_NAME = "_boundingSphere"
+
+def find_bounding_children(obj, name):
+    return [child for child in obj.children
+            if child.name.startswith(name) and child.type == 'EMPTY']
+
+def get_local_bounds(obj):
+    """Returns (center, half_extents) of the object's local-space bounding box, or None if it has no geometry"""
+    if obj.type != 'MESH' or len(obj.data.vertices) == 0:
+        return None
+
+    # bound_box is 8 corners in local space
+    corners = [tuple(corner) for corner in obj.bound_box]
+    mins = [min(c[axis] for c in corners) for axis in range(3)]
+    maxs = [max(c[axis] for c in corners) for axis in range(3)]
+    center = [(mins[axis] + maxs[axis]) / 2.0 for axis in range(3)]
+    half_extents = [(maxs[axis] - mins[axis]) / 2.0 for axis in range(3)]
+    return center, half_extents
+
+def create_bounding_child(obj, name, display_type):
+    bounding_obj = bpy.data.objects.new(name, None)
+    bounding_obj.empty_display_type = display_type
+    bounding_obj.empty_display_size = 1.0
+
+    # Parent in the object's local space so the child follows its transform
+    bounding_obj.parent = obj
+    bounding_obj.matrix_parent_inverse.identity()
+
+    for collection in obj.users_collection:
+        collection.objects.link(bounding_obj)
+
+    return bounding_obj
+
+def create_bounding_box_child(obj):
+    bounding_box = create_bounding_child(obj, BOUNDING_BOX_NAME, 'CUBE')
+    bounds = get_local_bounds(obj)
+
+    if bounds:
+        center, half_extents = bounds
+        # A cube empty of size 1 spans -1..1, so scale is the half-extent on each axis
+        bounding_box.location = center
+        # Clamp flat axes (e.g. planes) so the box doesn't collapse to zero thickness
+        bounding_box.scale = [max(half_extent, 0.01) for half_extent in half_extents]
+    else:
+        # No geometry to fit: fall back to a 1x1x1 cube at the origin
+        bounding_box.scale = (0.5, 0.5, 0.5)
+
+    return bounding_box
+
+def create_bounding_sphere_child(obj):
+    bounding_sphere = create_bounding_child(obj, BOUNDING_SPHERE_NAME, 'SPHERE')
+    bounds = get_local_bounds(obj)
+
+    # Parent's world scale, used to keep the sphere round under non-uniform scaling
+    parent_scale = [max(abs(s), 1e-6) for s in obj.matrix_world.to_scale()]
+
+    if bounds:
+        center, half_extents = bounds
+        bounding_sphere.location = center
+        # Radius (in world units) is half the diagonal of the scaled bounding box,
+        # so the sphere encloses all 8 corners
+        radius = sum((half_extents[axis] * parent_scale[axis]) ** 2 for axis in range(3)) ** 0.5
+        radius = max(radius, 0.01)
+    else:
+        # No geometry to fit: fall back to a sphere of diameter 1 at the origin
+        radius = 0.5
+
+    # A sphere empty of size 1 has radius 1; divide out the parent's scale so it stays a true sphere
+    bounding_sphere.scale = [radius / parent_scale[axis] for axis in range(3)]
+
+    return bounding_sphere
+
+def update_collision_type(self, context):
+    self["collisionType"] = self.f64_collision_type
+
+    bounding_shapes = {
+        'box': (BOUNDING_BOX_NAME, create_bounding_box_child),
+        'sphere': (BOUNDING_SPHERE_NAME, create_bounding_sphere_child),
+    }
+
+    for collision_type, (name, create_child) in bounding_shapes.items():
+        children = find_bounding_children(self, name)
+
+        if self.f64_collision_type == collision_type:
+            if not children:
+                create_child(self)
+        else:
+            for child in children:
+                bpy.data.objects.remove(child, do_unlink=True)
+
 def update_layers(self, context):
     # ENUM_FLAG returns a set of strings (e.g., {'ground', 'player1'})
     # We join them with a space for the engine pipeline.
@@ -215,11 +306,13 @@ class F64_OT_add_node_properties(bpy.types.Operator):
         if obj:
             # Initialize raw properties
             obj["nodeType"] = "default"
+            obj["collisionType"] = "static"
             obj["layers"] = "default"
             obj["data"] = 0
-            
+
             # Sync UI state
             obj.f64_node_type = 'default'
+            obj.f64_collision_type = 'static'
             obj.f64_layers = {'default'}
             obj.f64_data = 0
             
@@ -248,6 +341,7 @@ class F64_PT_node_panel(bpy.types.Panel):
         else:
             box = layout.box()
             box.prop(obj, "f64_node_type")
+            box.prop(obj, "f64_collision_type")
             box.separator()
             
             # --- NEW TOGGLE UI ---
@@ -302,6 +396,20 @@ def register():
         update=update_node_type
     )
 
+    bpy.types.Object.f64_collision_type = bpy.props.EnumProperty(
+        name="Collision Type",
+        description="Framework64 collision type",
+        items=[
+            ('none', "None", "No collision", 5),
+            ('static', "Static", "Static collision", 1),
+            ('mesh', "Mesh", "Mesh collision", 2),
+            ('box', "Box", "Box collision", 3),
+            ('sphere', "Sphere", "Sphere collision", 4)
+        ],
+        default='static',
+        update=update_collision_type
+    )
+
     bpy.types.Object.f64_show_layers = bpy.props.BoolProperty(
         name="Show Layers",
         default=False,
@@ -333,6 +441,7 @@ def unregister():
     bpy.types.VIEW3D_MT_object_context_menu.remove(draw_context_menu)
     
     del bpy.types.Object.f64_node_type
+    del bpy.types.Object.f64_collision_type
     del bpy.types.Object.f64_layers
     del bpy.types.Scene.f64_layer_list
     del bpy.types.Object.f64_show_layers
