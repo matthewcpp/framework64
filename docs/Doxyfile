@@ -9,7 +9,6 @@ INPUT             =     ../README.md \
                         ../include/framework64/bump_allocator.h \
                         ../include/framework64/camera.h \
                         ../include/framework64/collision.h \
-                        ../include/framework64/collision_mesh.h \
                         ../include/framework64/collider.h \
                         ../include/framework64/color.h \
                         ../include/framework64/component.h \

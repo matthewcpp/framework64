@@ -31,7 +31,6 @@ async function writeToFile(environment, scene, gltfData, file, materialBundleWri
     }
 
     // The order in which these are written out needs to align with scene.c reading
-    SceneDataWriter.writeCollisionMeshes(environment, scene, writer, file);
     SceneDataWriter.writeNodes(environment, scene, writer, file);
     SceneDataWriter.writeCustomBoundingBoxes(scene, writer, file);
 }

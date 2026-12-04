@@ -6,7 +6,7 @@ const Environment = require("../Environment");
 
 /// The order these values are written should correspond with the SceneInfo struct in framework64/scene.h
 function writeSceneInfo(scene, file, writer) {
-    const sceneInfoBuffer = Buffer.alloc(36);
+    const sceneInfoBuffer = Buffer.alloc(32);
     let index = 0;
 
     index = writer.writeUInt16(sceneInfoBuffer, scene.nodes.length, index);
@@ -17,7 +17,6 @@ function writeSceneInfo(scene, file, writer) {
     index = writer.writeUInt32(sceneInfoBuffer, /* skinned mesh count */ 0, index);
     index = writer.writeUInt32(sceneInfoBuffer, scene.skinnedMeshInstanceCount, index);
     index = writer.writeUInt32(sceneInfoBuffer, scene.colliderCount, index);
-    index = writer.writeUInt32(sceneInfoBuffer, scene.collisionMeshes.length, index);
     index = writer.writeUInt32(sceneInfoBuffer, scene.customBoundingBoxes.length, index);
     index = writer.writeUInt16(sceneInfoBuffer, !!scene.materialBundle ? 1 : 0, index);
     index = writer.writeUInt16(sceneInfoBuffer, !!scene.collisionGeometry ? 1 : 0, index);
@@ -96,60 +95,8 @@ function writeCustomBoundingBoxes(scene, writer, file) {
     }
 }
 
-/** The write order of this function needs to correspond to in fw64CollisionMesh collision_mesh.h */
-function writeCollisionMeshes(environment, scene, writer, file) {
-    const sizeOfVoidPtr = environment.architecture === Environment.Architecture.Arch64 ? 8 : 4;
-    const infoBuffer = Buffer.allocUnsafe(8 + (2 * sizeOfVoidPtr) + Bounding.SizeOf);
-
-    for (const collisionMesh of scene.collisionMeshes) {
-        if (collisionMesh.primitives.length > 1) {
-            throw new Error(`Collision mesh ${collisionMesh.name} should have only a single primitive`);
-        }
-
-        const primitive = collisionMesh.primitives[0];
-
-        let index = 0;
-        index = writer.writeUInt32(infoBuffer, primitive.vertices.length, index);
-        index = writer.writeUInt32(infoBuffer, primitive.elements.length * 3, index); // primitive elements are stored as triangles, but we want the total index count
-        index = primitive.bounding.write(writer, infoBuffer, index);
-
-        // write empty data for the points and elements array pointers
-        // these will be filled in at runtime with correct pointers into the data buffer written below
-        if (environment.architecture == Environment.Architecture.Arch64) {
-            index = writer.writeUInt64(infoBuffer, 0, index);
-            index = writer.writeUInt64(infoBuffer, 0, index);
-        }
-        else {
-            index = writer.writeUInt32(infoBuffer, 0, index);
-            index = writer.writeUInt32(infoBuffer, 0, index);
-        }
-
-        const elementDataSize = primitive.elements.length * 3 * 2;
-        const vertexDataSize = primitive.vertices.length * 3 * 4;
-
-        const dataBuffer = Buffer.allocUnsafe(elementDataSize + vertexDataSize);
-        index = 0;
-
-        for (const vertex of primitive.vertices) {
-            for (let i = 0; i < 3; i++) {
-                index = writer.writeFloat(dataBuffer, vertex[i], index);
-            }
-        }
-
-        for (const element of primitive.elements) {
-            for (const e of element) {
-                index = writer.writeUInt16(dataBuffer, e, index);
-            }
-        }
-
-        fs.writeSync(file, infoBuffer);
-        fs.writeSync(file, dataBuffer);
-    }
-}
-
 module.exports = {
     writeSceneInfo: writeSceneInfo,
     writeNodes: writeNodes,
-    writeCollisionMeshes: writeCollisionMeshes,
     writeCustomBoundingBoxes: writeCustomBoundingBoxes
 };

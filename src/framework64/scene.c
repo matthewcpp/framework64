@@ -20,7 +20,6 @@ static void init_static_vectors(fw64Scene* scene, fw64SceneInfo* info) {
     fw64_static_vector_init(&scene->mesh_instances, sizeof(fw64MeshInstance), info->mesh_instance_count, scene->allocator);
     fw64_static_vector_init(&scene->skinned_mesh_instances, sizeof(fw64SkinnedMeshInstance), info->skinned_mesh_instance_count, scene->allocator);
     fw64_static_vector_init(&scene->colliders, sizeof(fw64Collider), info->collider_count, scene->allocator);
-    fw64_static_vector_init(&scene->collision_meshes, sizeof(fw64CollisionMesh), info->collision_mesh_count, scene->allocator);
     fw64_static_vector_init(&scene->nodes, sizeof(fw64Node), info->node_count + info->extra_node_count, scene->allocator);
 }
 
@@ -62,11 +61,6 @@ fw64Scene* fw64_scene_load_from_datasource(fw64DataSource* data_source, fw64Asse
     for (uint32_t i = 0; i < scene_info.mesh_count; i++) {
         fw64Mesh* mesh = fw64_mesh_load_from_datasource_with_bundle(assets, data_source, scene->material_bundle, allocator);
         fw64_static_vector_push_back(&scene->meshes, &mesh);
-    }
-
-    for(uint32_t i = 0; i < scene_info.collision_mesh_count; i++) {
-        fw64CollisionMesh* collision_mesh = fw64_static_vector_alloc_back(&scene->collision_meshes);
-        fw64_collision_mesh_load_from_datasource(collision_mesh, data_source, allocator);
     }
 
     if (scene_info.node_count > 0) {
@@ -141,11 +135,6 @@ fw64Scene* fw64_scene_load_from_datasource(fw64DataSource* data_source, fw64Asse
                 Box* container = custom_bounding_boxes + collider_index;
                 fw64_collider_init_sphere(collider, node, &container->min, container->max.x);
             }
-            else if (collider_type == FW64_COLLIDER_COLLISION_MESH) {
-                fw64CollisionMesh* collision_mesh = fw64_static_vector_get_item(&scene->collision_meshes, (uint32_t)collider_index);
-                fw64_collider_init_collision_mesh(collider, node, collision_mesh);
-                box_encapsulate_box(&scene->bounding_box, &node->collider->bounding);
-            }
         }
         else {
             node->collider = NULL;
@@ -176,16 +165,11 @@ void fw64_scene_uninit(fw64Scene* scene) {
         fw64_skinned_mesh_instance_uninit(fw64_static_vector_get_item(&scene->skinned_mesh_instances, i), scene->allocator);
     }
 
-    for (uint32_t i = 0; i < fw64_static_vector_size(&scene->collision_meshes); i++) {
-        fw64_collision_mesh_uninit(fw64_static_vector_get_item(&scene->collision_meshes, i), scene->allocator);
-    }
-
     fw64_static_vector_uninit(&scene->meshes, scene->allocator);
     fw64_static_vector_uninit(&scene->skinned_meshes, scene->allocator);
     fw64_static_vector_uninit(&scene->mesh_instances, scene->allocator);
     fw64_static_vector_uninit(&scene->skinned_mesh_instances, scene->allocator);
     fw64_static_vector_uninit(&scene->colliders, scene->allocator);
-    fw64_static_vector_uninit(&scene->collision_meshes, scene->allocator);
     fw64_static_vector_uninit(&scene->nodes, scene->allocator);
 }
 

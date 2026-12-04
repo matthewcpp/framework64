@@ -3,7 +3,6 @@
 /** \file collider.h */
 
 #include "framework64/box.h"
-#include "framework64/collision_mesh.h"
 #include "framework64/mesh.h"
 
 typedef struct fw64Node fw64Node;
@@ -11,8 +10,7 @@ typedef struct fw64Node fw64Node;
 // This enum needs to be kept in sync wit pipeline/gltf/Node.js
 typedef enum {
     FW64_COLLIDER_BOX,
-    FW64_COLLIDER_SPHERE,
-    FW64_COLLIDER_COLLISION_MESH
+    FW64_COLLIDER_SPHERE
 } fw64ColliderType;
 
 typedef enum {
@@ -23,7 +21,6 @@ typedef enum {
 typedef struct {
     fw64ColliderType type;
     fw64Node* node;
-    fw64CollisionMesh* collision_mesh;
     Box source;
     Box bounding;
     fw64ColliderFlags flags;
@@ -35,7 +32,6 @@ extern "C" {
 
 void fw64_collider_init_box(fw64Collider* collider, fw64Node* node, Box* box);
 void fw64_collider_init_sphere(fw64Collider* collider, fw64Node* node, const Vec3* center, float radius);
-void fw64_collider_init_collision_mesh(fw64Collider* collider, fw64Node* node, fw64CollisionMesh* collision_mesh);
 void fw64_collider_update(fw64Collider* collider);
 
 int fw64_collider_test_sphere(const fw64Collider* collider, const Vec3* center, float radius, Vec3* out_point);

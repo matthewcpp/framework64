@@ -46,28 +46,6 @@ class LevelParser {
         }
     }
 
-    _parseCollisionMeshes(scene, gltfRootNode) {
-        const gltfCollidersNodeRoot = GLTFUtil.findChildNodeStartingWith(this.gltfData, gltfRootNode, "Colliders");
-        if (!gltfCollidersNodeRoot) {
-            return null;
-        }
-
-        for (const child_index of gltfCollidersNodeRoot.children) {
-            const gltfNode = this.gltfData.gltf.nodes[child_index];
-
-            if (!Object.hasOwn(gltfNode, "mesh")) {
-                continue;
-            }
-
-            if (this.collisonMeshMap.has(gltfNode.name)) {
-                throw new Error(`duplicate collion mesh name: ${gltfNode.name}`)
-            }
-
-            this.collisonMeshMap.set(gltfNode.name, scene.collisionMeshes.length);
-            scene.collisionMeshes.push(this.gltfData.meshes[gltfNode.mesh]);
-        }
-    }
-
     _parseSceneExtras(scene, sceneGltfNode) {
         // TODO: Add more supported Extra fields
 
@@ -188,7 +166,6 @@ class LevelParser {
         scene.materialBundle = new MaterialBundle(this.gltfData);
 
         this._parseSceneExtras(scene, gltfRootNode);
-        this._parseCollisionMeshes(scene, gltfRootNode);
         const gltfSceneNodeRoot = GLTFUtil.findChildNodeStartingWith(this.gltfData, gltfRootNode, "Scene");
         if (!gltfSceneNodeRoot) {
             throw new Error(`Invalid Scene structure detected for root node: ${gltfRootNode.name}`);
@@ -262,22 +239,6 @@ class LevelParser {
             // by something else at runtime.
             if (extras.mesh === "ignore" || extras.mesh === "none"){
                 node.mesh = N64Node.MeshIgnored;
-            }
-        }
-
-        if (Object.hasOwn(extras, "collider")) {
-            const colliderName = extras.collider;
-
-            if (colliderName === "none") {
-                node.collider = N64Node.NoCollider;
-            }
-            else {
-                if (!this.collisonMeshMap.has(colliderName)) {
-                    throw new Error(`Node ${node.name}: invalid collision mesh name specified: ${colliderName}`);
-                }
-
-                const collisionMeshIndex = this.collisonMeshMap.get(colliderName);
-                node.collider = N64Node.ColliderType.CollisionMesh | (collisionMeshIndex << 16);
             }
         }
 

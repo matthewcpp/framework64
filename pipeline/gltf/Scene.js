@@ -7,7 +7,6 @@ class Scene {
     colliderCount = 0;
     meshInstanceCount = 0;
     skinnedMeshInstanceCount = 0;
-    collisionMeshes = [];
     transformCustomBoundingBoxIndex = -1;
     customBoundingBoxes = [];
     materialBundle = null;

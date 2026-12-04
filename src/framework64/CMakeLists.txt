@@ -8,7 +8,6 @@ set(common_source_files
     camera.h camera.c
     capsule.h capsule.c
     collision.h collision.c
-    collision_mesh.h collision_mesh.c
     collision_geometry.h collision_geometry.c
     collider.h collider.c
     color.h color.c

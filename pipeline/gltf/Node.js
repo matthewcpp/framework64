@@ -8,8 +8,7 @@ class N64Node {
      */
     static ColliderType = {
         Box: 0,
-        Sphere: 1,
-        CollisionMesh: 2
+        Sphere: 1
     };
 
     /**

@@ -21,6 +21,7 @@ typedef struct fw64AssetDatabase fw64AssetDatabase;
 typedef uint32_t fw64NodeIndex;
 #define FW64_SCENE_INVALID_NODE_INDEX UINT32_MAX
 
+/** This needs to line up with writeSceneInfo in SceneDataWriter.js */
 typedef struct {
     uint16_t node_count;
     uint16_t extra_node_count;
@@ -30,7 +31,6 @@ typedef struct {
     uint32_t skinned_mesh_count;
     uint32_t skinned_mesh_instance_count;
     uint32_t collider_count;
-    uint32_t collision_mesh_count;
     uint32_t custom_bounding_box_count;
     uint16_t material_bundle_count;
     uint16_t collision_geometry_count;
@@ -42,7 +42,6 @@ struct fw64Scene {
     fw64StaticVector skinned_meshes;
     fw64StaticVector skinned_mesh_instances;
     fw64StaticVector colliders;
-    fw64StaticVector collision_meshes;
     fw64StaticVector nodes;
 
     fw64CollisionGeometry* collision_geometry;
