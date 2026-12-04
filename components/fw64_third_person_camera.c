@@ -15,6 +15,8 @@ void fw64_third_person_camera_init(fw64ThirdPersonCamera* cam, fw64Camera* camer
     cam->min_follow_distance = FW64_THIRD_PERSON_CAMERA_MIN_FOLLOW_DISTANCE;
     cam->max_follow_distance = FW64_THIRD_PERSON_CAMERA_MAX_FOLLOW_DISTANCE;
 
+    vec3_set_zero(&cam->target_offset);
+
     fw64_third_person_camera_reset(cam);
 }
 
@@ -106,7 +108,6 @@ void fw64_third_person_camera_update(fw64ThirdPersonCamera* cam) {
 void fw64_third_person_camera_reset(fw64ThirdPersonCamera* cam) {
     cam->follow_dist = FW64_THIRD_PERSON_CAMERA_DEFAULT_FOLLOW_DISTANCE;
     cam->rotation_x = 0.0f; // temp pick default value
-    vec3_set_zero(&cam->target_offset);
 
     Vec3 target_back, forward = vec3_forward();
     fw64_transform_back(&cam->character->node->transform, &target_back);
