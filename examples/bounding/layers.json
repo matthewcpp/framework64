@@ -2,5 +2,6 @@
     "default": 1,
     "cubes": 2,
     "triangles": 3,
-    "lines": 4
+    "lines": 4,
+    "spheres": 5
 }

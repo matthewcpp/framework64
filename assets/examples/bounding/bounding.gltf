@@ -1,11 +1,14 @@
 {
 	"asset":{
-		"generator":"Khronos glTF Blender I/O v4.0.44",
+		"generator":"Khronos glTF Blender I/O v5.1.20",
 		"version":"2.0"
 	},
 	"scene":0,
 	"scenes":[
 		{
+			"extras":{
+				"f64_layer_list":"default,cubes,triangles,lines,spheres"
+			},
 			"name":"Scene",
 			"nodes":[
 				11
@@ -14,26 +17,57 @@
 	],
 	"nodes":[
 		{
-			"mesh":0,
-			"name":"Cube",
+			"name":"_boundingSphere",
 			"scale":[
-				10,
-				10,
-				10
+				63.406639099121094,
+				63.406639099121094,
+				63.406639099121094
 			],
 			"translation":[
-				78,
-				9,
-				49
+				0,
+				0,
+				1.52587890625e-05
 			]
 		},
 		{
 			"children":[
 				0
 			],
-			"name":"Colliders"
+			"extras":{
+				"nodeType":"default",
+				"collisionType":"sphere",
+				"layers":"spheres triangles",
+				"data":3,
+				"f64_node_type":1,
+				"f64_collision_type":4,
+				"f64_layers":20,
+				"f64_data":3,
+				"f64_show_layers":1
+			},
+			"mesh":0,
+			"name":"Bounding Sphere",
+			"scale":[
+				0.20000000298023224,
+				0.20000000298023224,
+				0.20000000298023224
+			],
+			"translation":[
+				49,
+				13,
+				50
+			]
 		},
 		{
+			"extras":{
+				"nodeType":"default",
+				"collisionType":"none",
+				"layers":"default",
+				"data":99,
+				"f64_node_type":1,
+				"f64_collision_type":5,
+				"f64_layers":1,
+				"f64_data":99
+			},
 			"name":"Camera",
 			"translation":[
 				0,
@@ -42,21 +76,7 @@
 			]
 		},
 		{
-			"extras":{
-				"data":"3",
-				"layers":"cubes triangles",
-				"collider":"Cube"
-			},
 			"mesh":1,
-			"name":"Collision Mesh",
-			"translation":[
-				5,
-				1,
-				5
-			]
-		},
-		{
-			"mesh":2,
 			"name":"_boundingBox",
 			"scale":[
 				0.5,
@@ -71,14 +91,21 @@
 		},
 		{
 			"children":[
-				4
+				3
 			],
 			"extras":{
 				"data":"2",
-				"layers":"cubes triangles"
+				"layers":"cubes triangles",
+				"nodeType":"default",
+				"collisionType":"box",
+				"f64_node_type":1,
+				"f64_collision_type":3,
+				"f64_layers":6,
+				"f64_data":2,
+				"f64_show_layers":1
 			},
-			"mesh":3,
-			"name":"Custom Bounding Box",
+			"mesh":2,
+			"name":"Bounding Box",
 			"translation":[
 				-5,
 				1,
@@ -88,9 +115,16 @@
 		{
 			"extras":{
 				"data":"0",
-				"layers":"cubes triangles"
+				"layers":"cubes triangles",
+				"nodeType":"default",
+				"collisionType":"mesh",
+				"f64_node_type":1,
+				"f64_collision_type":2,
+				"f64_layers":6,
+				"f64_data":0,
+				"f64_show_layers":1
 			},
-			"mesh":4,
+			"mesh":3,
 			"name":"Mesh Bounding",
 			"translation":[
 				-5,
@@ -102,9 +136,16 @@
 			"extras":{
 				"data":"1",
 				"layers":"cubes triangles",
-				"collider":"none"
+				"nodeType":"default",
+				"collisionType":"none",
+				"collider":"none",
+				"f64_node_type":1,
+				"f64_collision_type":5,
+				"f64_layers":6,
+				"f64_data":1,
+				"f64_show_layers":1
 			},
-			"mesh":5,
+			"mesh":4,
 			"name":"No Collider",
 			"translation":[
 				5,
@@ -114,10 +155,9 @@
 		},
 		{
 			"children":[
-				3,
+				4,
 				5,
-				6,
-				7
+				6
 			],
 			"name":"Cubes",
 			"scale":[
@@ -127,8 +167,26 @@
 			]
 		},
 		{
+			"name":"_boundingBox.001",
+			"scale":[
+				0.5,
+				0.5,
+				0.5
+			]
+		},
+		{
+			"children":[
+				8
+			],
 			"extras":{
-				"layers":"triangles"
+				"layers":"triangles",
+				"nodeType":"default",
+				"collisionType":"box",
+				"data":67,
+				"f64_node_type":1,
+				"f64_collision_type":3,
+				"f64_layers":1,
+				"f64_data":67
 			},
 			"name":"Penguin",
 			"rotation":[
@@ -145,15 +203,15 @@
 		},
 		{
 			"children":[
+				1,
 				2,
-				8,
+				7,
 				9
 			],
 			"name":"Scene"
 		},
 		{
 			"children":[
-				1,
 				10
 			],
 			"extras":{
@@ -168,7 +226,7 @@
 	"materials":[
 		{
 			"doubleSided":true,
-			"name":"Cube 3 Material",
+			"name":"Sphere Material",
 			"pbrMetallicRoughness":{
 				"baseColorFactor":[
 					0.009034070186316967,
@@ -222,7 +280,7 @@
 	],
 	"meshes":[
 		{
-			"name":"Cube.006",
+			"name":"Sphere",
 			"primitives":[
 				{
 					"attributes":{
@@ -230,20 +288,7 @@
 						"NORMAL":1,
 						"TEXCOORD_0":2
 					},
-					"indices":3
-				}
-			]
-		},
-		{
-			"name":"Cube.003",
-			"primitives":[
-				{
-					"attributes":{
-						"POSITION":4,
-						"NORMAL":5,
-						"TEXCOORD_0":6
-					},
-					"indices":7,
+					"indices":3,
 					"material":0
 				}
 			]
@@ -253,11 +298,11 @@
 			"primitives":[
 				{
 					"attributes":{
-						"POSITION":8,
-						"NORMAL":9,
-						"TEXCOORD_0":10
+						"POSITION":4,
+						"NORMAL":5,
+						"TEXCOORD_0":6
 					},
-					"indices":11
+					"indices":7
 				}
 			]
 		},
@@ -266,11 +311,11 @@
 			"primitives":[
 				{
 					"attributes":{
-						"POSITION":12,
-						"NORMAL":13,
-						"TEXCOORD_0":14
+						"POSITION":8,
+						"NORMAL":9,
+						"TEXCOORD_0":10
 					},
-					"indices":7,
+					"indices":11,
 					"material":1
 				}
 			]
@@ -280,11 +325,11 @@
 			"primitives":[
 				{
 					"attributes":{
-						"POSITION":15,
-						"NORMAL":16,
-						"TEXCOORD_0":17
+						"POSITION":12,
+						"NORMAL":13,
+						"TEXCOORD_0":14
 					},
-					"indices":7,
+					"indices":11,
 					"material":2
 				}
 			]
@@ -294,11 +339,11 @@
 			"primitives":[
 				{
 					"attributes":{
-						"POSITION":18,
-						"NORMAL":19,
-						"TEXCOORD_0":20
+						"POSITION":15,
+						"NORMAL":16,
+						"TEXCOORD_0":17
 					},
-					"indices":7,
+					"indices":11,
 					"material":3
 				}
 			]
@@ -321,73 +366,39 @@
 		{
 			"bufferView":0,
 			"componentType":5126,
-			"count":24,
+			"count":360,
 			"max":[
-				1,
-				1,
-				1
+				64,
+				64,
+				64
 			],
 			"min":[
-				-1,
-				-1,
-				-1
+				-64,
+				-64,
+				-64
 			],
 			"type":"VEC3"
 		},
 		{
 			"bufferView":1,
 			"componentType":5126,
-			"count":24,
+			"count":360,
 			"type":"VEC3"
 		},
 		{
 			"bufferView":2,
 			"componentType":5126,
-			"count":24,
+			"count":360,
 			"type":"VEC2"
 		},
 		{
 			"bufferView":3,
 			"componentType":5123,
-			"count":36,
+			"count":504,
 			"type":"SCALAR"
 		},
 		{
 			"bufferView":4,
-			"componentType":5126,
-			"count":24,
-			"max":[
-				1,
-				1,
-				1
-			],
-			"min":[
-				-1,
-				-1,
-				-1
-			],
-			"type":"VEC3"
-		},
-		{
-			"bufferView":5,
-			"componentType":5126,
-			"count":24,
-			"type":"VEC3"
-		},
-		{
-			"bufferView":6,
-			"componentType":5126,
-			"count":24,
-			"type":"VEC2"
-		},
-		{
-			"bufferView":7,
-			"componentType":5123,
-			"count":36,
-			"type":"SCALAR"
-		},
-		{
-			"bufferView":8,
 			"componentType":5126,
 			"count":192,
 			"max":[
@@ -403,21 +414,55 @@
 			"type":"VEC3"
 		},
 		{
-			"bufferView":9,
+			"bufferView":5,
 			"componentType":5126,
 			"count":192,
 			"type":"VEC3"
 		},
 		{
-			"bufferView":10,
+			"bufferView":6,
 			"componentType":5126,
 			"count":192,
 			"type":"VEC2"
 		},
 		{
-			"bufferView":11,
+			"bufferView":7,
 			"componentType":5123,
 			"count":288,
+			"type":"SCALAR"
+		},
+		{
+			"bufferView":8,
+			"componentType":5126,
+			"count":24,
+			"max":[
+				1,
+				1,
+				1
+			],
+			"min":[
+				-1,
+				-1,
+				-1
+			],
+			"type":"VEC3"
+		},
+		{
+			"bufferView":9,
+			"componentType":5126,
+			"count":24,
+			"type":"VEC3"
+		},
+		{
+			"bufferView":10,
+			"componentType":5126,
+			"count":24,
+			"type":"VEC2"
+		},
+		{
+			"bufferView":11,
+			"componentType":5123,
+			"count":36,
 			"type":"SCALAR"
 		},
 		{
@@ -475,161 +520,115 @@
 			"componentType":5126,
 			"count":24,
 			"type":"VEC2"
-		},
-		{
-			"bufferView":18,
-			"componentType":5126,
-			"count":24,
-			"max":[
-				1,
-				1,
-				1
-			],
-			"min":[
-				-1,
-				-1,
-				-1
-			],
-			"type":"VEC3"
-		},
-		{
-			"bufferView":19,
-			"componentType":5126,
-			"count":24,
-			"type":"VEC3"
-		},
-		{
-			"bufferView":20,
-			"componentType":5126,
-			"count":24,
-			"type":"VEC2"
 		}
 	],
 	"bufferViews":[
 		{
 			"buffer":0,
-			"byteLength":288,
+			"byteLength":4320,
 			"byteOffset":0,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":288,
-			"byteOffset":288,
+			"byteLength":4320,
+			"byteOffset":4320,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":192,
-			"byteOffset":576,
+			"byteLength":2880,
+			"byteOffset":8640,
 			"target":34962
 		},
 		{
 			"buffer":0,
-			"byteLength":72,
-			"byteOffset":768,
-			"target":34963
-		},
-		{
-			"buffer":0,
-			"byteLength":288,
-			"byteOffset":840,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":288,
-			"byteOffset":1128,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":192,
-			"byteOffset":1416,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":72,
-			"byteOffset":1608,
+			"byteLength":1008,
+			"byteOffset":11520,
 			"target":34963
 		},
 		{
 			"buffer":0,
 			"byteLength":2304,
-			"byteOffset":1680,
+			"byteOffset":12528,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":2304,
-			"byteOffset":3984,
+			"byteOffset":14832,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":1536,
-			"byteOffset":6288,
+			"byteOffset":17136,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":576,
-			"byteOffset":7824,
+			"byteOffset":18672,
 			"target":34963
 		},
 		{
 			"buffer":0,
 			"byteLength":288,
-			"byteOffset":8400,
+			"byteOffset":19248,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":288,
-			"byteOffset":8688,
+			"byteOffset":19536,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":192,
-			"byteOffset":8976,
+			"byteOffset":19824,
+			"target":34962
+		},
+		{
+			"buffer":0,
+			"byteLength":72,
+			"byteOffset":20016,
+			"target":34963
+		},
+		{
+			"buffer":0,
+			"byteLength":288,
+			"byteOffset":20088,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":288,
-			"byteOffset":9168,
-			"target":34962
-		},
-		{
-			"buffer":0,
-			"byteLength":288,
-			"byteOffset":9456,
+			"byteOffset":20376,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":192,
-			"byteOffset":9744,
+			"byteOffset":20664,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":288,
-			"byteOffset":9936,
+			"byteOffset":20856,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":288,
-			"byteOffset":10224,
+			"byteOffset":21144,
 			"target":34962
 		},
 		{
 			"buffer":0,
 			"byteLength":192,
-			"byteOffset":10512,
+			"byteOffset":21432,
 			"target":34962
 		}
 	],
@@ -641,7 +640,7 @@
 	],
 	"buffers":[
 		{
-			"byteLength":10704,
+			"byteLength":21624,
 			"uri":"bounding.bin"
 		}
 	]

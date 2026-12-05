@@ -30,7 +30,7 @@ float stick_adjust[4];
 #define WIRE_MESH_COUNT 1
 
 void game_init(Game* game, fw64Engine* engine) {
-    fw64Allocator* allocator =fw64_default_allocator();
+    fw64Allocator* allocator = fw64_default_allocator();
     fw64Display* display = fw64_displays_get_primary(engine->displays);
 
     game->engine = engine;
@@ -48,7 +48,7 @@ void game_init(Game* game, fw64Engine* engine) {
         FW64_scene_wire_primitives_node__box,
         1.0f / 10.0f,
         5,
-        0,
+        1,
         0
     };
 
@@ -59,6 +59,11 @@ void game_init(Game* game, fw64Engine* engine) {
 
         if (node->layer_mask & FW64_layer_cubes && node->collider) {
             fw64_debug_primitives_add_box(&game->debug_primtivies, &node->collider->bounding);
+        }
+
+        // TODO: sphere needs to be properly added into collider
+        if (node->layer_mask & FW64_layer_spheres && node->collider) {
+            fw64_debug_primitives_add_sphere(&game->debug_primtivies, &node->collider->bounding.min, node->collider->bounding.max.x);
         }
     }
     game->penguin_debug_handle = fw64_debug_primitives_add_box(&game->debug_primtivies, &game->penguin.node->collider->bounding);
@@ -143,7 +148,7 @@ void penguin_update(Penguin* penguin) {
     }
 
     fw64OverlapBoxQueryResult result;
-    if (fw64_scene_overlap_box(penguin->scene, &penguin->node->collider->bounding, FW64_layer_cubes, &result)) {
+    if (fw64_scene_overlap_box(penguin->scene, &penguin->node->collider->bounding, FW64_layer_cubes | FW64_layer_spheres, &result)) {
         penguin->active = result.colliders[0]->node;
     } else {
         penguin->active = NULL;
@@ -164,7 +169,7 @@ void ui_init(Ui* ui, fw64Engine* engine, Penguin* penguin, fw64Scene* scene) {
     fw64_renderpass_set_ortho2d(ui->renderpass);
 }
 
-static const char* node_names[4] = {"Mesh Bounding", "None", "Custom Bounding", "Mesh Collider"};
+static const char* node_names[4] = {"Mesh Bounding", "None", "Bounding Box", "Bounding Sphere"};
 
 void ui_update(Ui* ui) {
     fw64_spritebatch_begin(ui->spritebatch);
