@@ -13,6 +13,7 @@ typedef struct {
     uint16_t children_count;
 } fw64AnimationJoint;
 
+/** Joint and inverse bind matrix data for a mesh */
 typedef struct {
     uint32_t joint_count;
     fw64AnimationJoint* joints;
@@ -33,12 +34,17 @@ typedef struct {
 } fw64AnimationTrack;
 
 typedef struct {
-    float total_time; // time of animation in seconds
-    uint32_t tracks_index;  // index into the track array for the first joint's track
+    /** time of animation in seconds */
+    float total_time;
+
+    /** index into the track array for the first joint's track */
+    uint32_t tracks_index;
 } fw64Animation;
 
+/** Contains all data for a set of animations.
+ * These animations correspond to a specific \ref fw64AnimationSkin
+*/
 typedef struct {
-    fw64AnimationSkin skin;
     uint32_t animation_count;
     fw64Animation* animations;
     fw64AnimationTrack* tracks;

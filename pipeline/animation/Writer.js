@@ -28,25 +28,36 @@ function write(animationData, destPath, writeInterface) {
 function writeToFile(animationData, writeInterface, file) {
     const jointHierarchy = jointHierarchyArray(animationData);
 
-    _writeAnimationInfo(animationData, jointHierarchy, writeInterface, file)
+    _writeSkinnedMeshInfo(animationData, jointHierarchy, writeInterface, file);
 
     fs.writeSync(file, writeInterface.int16ArrayToBuffer(jointHierarchy));
     for (const joint of animationData.joints) {
         fs.writeSync(file, writeInterface.floatBufferToNative(joint.inverseBindMatrix));
     }
 
+    // TODO: This will be modified when we support multiple animation sets
+    _writeAnimationInfo(animationData, writeInterface, file)
     _writeAnimations(file, animationData, writeInterface);
     _writeTrackData(file, animationData, writeInterface)
     _writeKeyframeData(file, animationData, writeInterface);
 }
 
-function _writeAnimationInfo(animationData, jointHierarchy, writeInterface, file) {
-    const bufferSize = 20;
+/** This needs to align with fw64SkinnedMeshInfo in skinned_mesh.c*/
+function _writeSkinnedMeshInfo(animationData, writeInterface, file) {
+    const bufferSize = 12;
+    const buffer = Buffer.alloc(bufferSize);
+
+    writeInterface.writeUInt32(buffer, animationData.joints.length, 0);
+    writeInterface.writeUInt32(buffer, jointHierarchy.length * 2, 4);
+    writeInterface.writeUInt32(buffer, animationData.animations.length, 8);
+}
+
+/** This needs to align with fw64AnimationInfo in animation_data.c */
+function _writeAnimationInfo(animationData, writeInterface, file) {
+    const bufferSize = 12;
     const buffer = Buffer.alloc(bufferSize);
 
     let index = 0;
-    index = writeInterface.writeUInt32(buffer, animationData.joints.length, index);
-    index = writeInterface.writeUInt32(buffer, jointHierarchy.length * 2, index);
     index = writeInterface.writeUInt32(buffer, animationData.animations.length, index);
     index = writeInterface.writeUInt32(buffer, animationData.totalTrackCount * Animation.Track.SizeOf, index);
     index = writeInterface.writeUInt32(buffer, animationData.keyframeDataSize, index);
@@ -54,8 +65,8 @@ function _writeAnimationInfo(animationData, jointHierarchy, writeInterface, file
     fs.writeSync(file, buffer);
 }
 
+/** This needs to align with fw64Animation in animation_data.h */
 function _writeAnimations(file, animationData, writeInterface) {
-    // The size of this buffer needs to align with fw64Animation in animation-data.h
     const animationBuffer = Buffer.alloc(8);
 
     for (let i = 0; i < animationData.animations.length; i++) {

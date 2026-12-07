@@ -31,7 +31,7 @@ static uint32_t get_keyframe_index(float* input_buffer, uint32_t key_count, floa
 static void setup_joint_hierarchy(fw64AnimationController* controller, fw64Transform* joint_transform, const fw64AnimationJoint* joint_info, fw64Transform* parent) {
     fw64_transform_reset(joint_transform);
     joint_transform->parent = parent;
-    const uint16_t* joint_transform_children = controller->animation_data->skin.hierarchy + joint_info->children_index;
+    const uint16_t* joint_transform_children = controller->skin->hierarchy + joint_info->children_index;
 
     if (joint_info->children_count == 0) {
         joint_transform->first_child = NULL;
@@ -39,13 +39,13 @@ static void setup_joint_hierarchy(fw64AnimationController* controller, fw64Trans
     }
 
     fw64Transform* prev_child_transform = controller->joint_transforms + joint_transform_children[0];
-    fw64AnimationJoint* prev_child_joint_info = controller->animation_data->skin.joints + joint_transform_children[0];
+    fw64AnimationJoint* prev_child_joint_info = controller->skin->joints + joint_transform_children[0];
     joint_transform->first_child = prev_child_transform;
     setup_joint_hierarchy(controller, prev_child_transform, prev_child_joint_info, joint_transform);
 
     for (uint32_t i = 1; i < joint_info->children_count; i++) {
         fw64Transform* current_child_transform = controller->joint_transforms + joint_transform_children[i];
-        fw64AnimationJoint* current_child_joint_info = controller->animation_data->skin.joints + joint_transform_children[i];
+        fw64AnimationJoint* current_child_joint_info = controller->skin->joints + joint_transform_children[i];
 
         prev_child_transform->next_sibling = current_child_transform;
         setup_joint_hierarchy(controller, current_child_transform, current_child_joint_info, joint_transform);
@@ -56,21 +56,22 @@ static void setup_joint_hierarchy(fw64AnimationController* controller, fw64Trans
     prev_child_transform->next_sibling = NULL;
 }
 
-void fw64_animation_controller_init(fw64AnimationController* controller, fw64AnimationData* animation_data, fw64AnimationId initial_animation, fw64Transform* parent_transform, fw64Allocator* allocator) {
+void fw64_animation_controller_init(fw64AnimationController* controller, fw64AnimationSkin* skin, fw64AnimationData* animation_data, fw64AnimationId initial_animation, fw64Transform* parent_transform, fw64Allocator* allocator) {
+    controller->skin = skin;
     controller->animation_data = animation_data;
     controller->parent_transform = parent_transform;
-    controller->joint_transforms = fw64_allocator_malloc(allocator, sizeof(fw64Transform) * animation_data->skin.joint_count);
+    controller->joint_transforms = fw64_allocator_malloc(allocator, sizeof(fw64Transform) * controller->skin->joint_count);
 
-    setup_joint_hierarchy(controller, controller->joint_transforms, animation_data->skin.joints, NULL);
+    setup_joint_hierarchy(controller, controller->joint_transforms, controller->skin->joints, NULL);
 
     controller->speed = 1.0f;
     controller->loop = 1;
     controller->state = FW64_ANIMATION_STATE_STOPPED;
-    controller->matrices = fw64_allocator_memalign(allocator, 8, sizeof(fw64Matrix) * animation_data->skin.joint_count);
+    controller->matrices = fw64_allocator_memalign(allocator, 8, sizeof(fw64Matrix) * controller->skin->joint_count);
 
 #ifdef FW64_PLATFORM_N64_LIBULTRA
     // TODO: is this needed?
-    for (uint32_t i = 0; i < controller->animation_data->skin.joint_count; i++) {
+    for (uint32_t i = 0; i < controller->skin->joint_count; i++) {
         guMtxIdent(controller->matrices + i);
     }
 #endif
@@ -169,10 +170,10 @@ void update_hierarchy(fw64AnimationController* controller) {
         child = child->next_sibling;
     }
 
-    for (uint32_t joint_index = 0; joint_index < controller->animation_data->skin.joint_count; joint_index++) {
+    for (uint32_t joint_index = 0; joint_index < controller->skin->joint_count; joint_index++) {
         fw64Transform* joint_transform = controller->joint_transforms + joint_index;
         fw64Matrix* joint_matrix = controller->matrices + joint_index;
-        float* inv_bind_matrix = FLOAT_MATRIX(controller->animation_data->skin.inverse_bind_matrices, joint_index);
+        float* inv_bind_matrix = FLOAT_MATRIX(controller->skin->inverse_bind_matrices, joint_index);
 
     #ifdef FW64_PLATFORM_N64_LIBULTRA
         float temp[16];
@@ -189,7 +190,7 @@ void update_skin(fw64AnimationController* controller) {
     // 1. Computing the local TRS for each joint
     // 2. Updating the world matrices for each joint
     // 3. Computing the final matrix (world * inv_bind) for each joint
-    for (uint32_t i = 1; i < controller->animation_data->skin.joint_count; i++) {
+    for (uint32_t i = 1; i < controller->skin->joint_count; i++) {
         compute_joint_trs(controller, i);
     }
 

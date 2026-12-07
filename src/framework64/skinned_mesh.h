@@ -11,6 +11,7 @@ typedef struct fw64AssetDatabase fw64AssetDatabase;
 
 typedef struct {
     fw64Mesh* mesh;
+    fw64AnimationSkin* skin;
     fw64AnimationData* animation_data;
 } fw64SkinnedMesh;
 

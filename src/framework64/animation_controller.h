@@ -16,6 +16,7 @@ typedef enum {
 } fw64AnimationState;
 
 typedef struct {
+    fw64AnimationSkin* skin;
     fw64AnimationData* animation_data;
     fw64Transform* parent_transform;
     fw64Transform* joint_transforms;
@@ -43,7 +44,7 @@ extern "C" {
 /** initializes the animation controller
  * \param initial_animation the id of the initial animation to load from the underlying animation data. If you do not want to load an initial animation pass FW64_INVALID_ANIMATION_ID
  * */
-void fw64_animation_controller_init(fw64AnimationController *controller, fw64AnimationData *animation_data, fw64AnimationId initial_animation, fw64Transform* parent_transform, fw64Allocator *allocator);
+void fw64_animation_controller_init(fw64AnimationController *controller, fw64AnimationSkin* skin, fw64AnimationData *animation_data, fw64AnimationId initial_animation, fw64Transform* parent_transform, fw64Allocator *allocator);
 
 /** frees all resourced used by this animation controller.
  *  note: this will not free the underlying animation data.
