@@ -11,14 +11,15 @@ typedef struct {
 static fw64AnimationSkin* fw64_animation_skin_load_from_datasource(fw64DataSource* data_source, fw64SkinnedMeshInfo info, fw64Allocator* allocator);
 
 fw64SkinnedMesh* fw64_skinned_mesh_load_from_datasource(fw64DataSource* data_source, fw64AssetDatabase* assets, fw64Allocator* allocator) {
-    fw64SkinnedMeshInfo info;
-    fw64_data_source_read(data_source, &info, sizeof(fw64SkinnedMeshInfo), 1);
-
     fw64Mesh* mesh = fw64_mesh_load_from_datasource(assets, data_source, allocator);
 
     if (!mesh) {
         return NULL;
     }
+
+    fw64SkinnedMeshInfo info;
+    fw64_data_source_read(data_source, &info, sizeof(fw64SkinnedMeshInfo), 1);
+
 
     fw64AnimationSkin* skin = fw64_animation_skin_load_from_datasource(data_source, info, allocator);
     fw64AnimationData* animation_data = fw64_animation_data_load_from_datasource(data_source, allocator);

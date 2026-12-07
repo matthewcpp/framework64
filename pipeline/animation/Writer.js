@@ -43,13 +43,15 @@ function writeToFile(animationData, writeInterface, file) {
 }
 
 /** This needs to align with fw64SkinnedMeshInfo in skinned_mesh.c*/
-function _writeSkinnedMeshInfo(animationData, writeInterface, file) {
+function _writeSkinnedMeshInfo(animationData, jointHierarchy, writeInterface, file) {
     const bufferSize = 12;
     const buffer = Buffer.alloc(bufferSize);
 
     writeInterface.writeUInt32(buffer, animationData.joints.length, 0);
     writeInterface.writeUInt32(buffer, jointHierarchy.length * 2, 4);
     writeInterface.writeUInt32(buffer, animationData.animations.length, 8);
+
+    fs.writeSync(file, buffer);
 }
 
 /** This needs to align with fw64AnimationInfo in animation_data.c */
