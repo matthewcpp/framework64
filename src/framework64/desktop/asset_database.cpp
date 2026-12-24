@@ -61,18 +61,6 @@ fw64Scene* fw64_assets_load_scene(fw64AssetDatabase* asset_database, fw64AssetId
     return scene;
 }
 
-fw64AnimationData* fw64_assets_load_animation_data(fw64AssetDatabase* asset_database, fw64AssetId asset_id, fw64Allocator* allocator) {
-    auto* file_datasource = asset_database->openAssetFile(asset_id);
-
-    if (!file_datasource)
-        return nullptr;
-
-    auto* animation_data =  fw64_animation_data_load_from_datasource(&file_datasource->interface, allocator);
-    file_datasource->close();
-
-    return animation_data;
-}
-
 fw64SkinnedMesh* fw64_assets_load_skinned_mesh(fw64AssetDatabase* asset_database, fw64AssetId asset_id, fw64Allocator* allocator) {
     auto* file_datasource = asset_database->openAssetFile(asset_id);
 

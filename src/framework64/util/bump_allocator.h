@@ -32,6 +32,7 @@ void fw64_bump_allocator_free(fw64BumpAllocator* allocator, void* ptr);
 void* fw64_bump_allocator_realloc(fw64BumpAllocator* allocator, void* ptr, size_t size);
 
 #define fw64_bump_allocator_committed(bump) ((uint32_t)((bump)->next - (bump)->start))
+#define fw64_bump_allocator_get_buffer(bump) ((bump)->start)
 
 #ifdef __cplusplus
 }

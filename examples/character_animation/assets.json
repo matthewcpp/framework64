@@ -2,12 +2,29 @@
     "skinnedMeshes": [
         {
             "src": "catherine/catherine.gltf",
-            "animations": [
-                "Idle",
-                "Run",
-                "Walk",
-                "Attack1",
-                "Tired"
+            "animationSets": [
+                {
+                    "name": "attack",
+                    "animations": [
+                        "Attack1",
+                        "ThrowKnife"
+                    ]
+                },
+                {
+                    "name": "move",
+                    "animations": [
+                        "Run",
+                        "Walk",
+                        "Sneak"
+                    ]
+                },
+                {
+                    "name": "still", 
+                    "animations": [
+                        "Idle",
+                        "Tired"
+                    ]
+                }
             ]
         }
     ],

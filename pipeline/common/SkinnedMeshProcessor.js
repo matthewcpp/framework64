@@ -46,15 +46,21 @@ class GltfSkinnedMeshProcessor {
         const animationOnly = Object.hasOwn(skinnedMesh, "animationOnly") ? skinnedMesh.animationOnly : false;
         const includeFilePath = path.join(this._environment.includeDirectory, meshName + "_animation.h");
 
-        if (animationOnly) {
+        // if there are no animation sets, then we will write out the mesh with a default animation set
+        // containing all the animations.
+        const skinnedMeshDestFilePath = path.join(this._environment.outputDirectory, meshName + ".skinnedmesh");
+        await SkinnedMeshWriter.write(this._environment, mesh, animationData, destFilePath, includeFilePath, this._meshWriter);
+        this._environment.assetBundle.addSkinnedMesh(destFilePath, meshName);
+        
+
+        if (Object.hasOwn(skinnedMesh, "animationSets")) {
             const destFilePath = path.join(this._environment.outputDirectory, meshName + ".animation");
             SkinnedMeshWriter.writeAnimationData(this._environment, animationData, meshName, destFilePath, includeFilePath);
             environment.assetBundle.addAnimationData(destFilePath, meshName);
         }
         else {
-            const destFilePath = path.join(this._environment.outputDirectory, meshName + ".skinnedmesh");
-            await SkinnedMeshWriter.write(this._environment, mesh, animationData, destFilePath, includeFilePath, this._meshWriter);
-            this._environment.assetBundle.addSkinnedMesh(destFilePath, meshName);
+            const destFilePath = 
+            
         }
 
         return gltfLoader;

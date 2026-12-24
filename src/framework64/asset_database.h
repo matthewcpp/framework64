@@ -3,12 +3,12 @@
 /** \file asset_database.h */
 
 #include "framework64/allocator.h"
-#include "framework64/animation_data.h"
 #include "framework64/data_io.h"
 #include "framework64/skinned_mesh.h"
 
 #include <stdint.h>
 
+typedef struct fw64AnimationDataSet fw64AnimationDataSet;
 typedef struct fw64Image fw64Image;
 typedef struct fw64Font fw64Font;
 typedef struct fw64Mesh fw64Mesh;
@@ -51,9 +51,9 @@ fw64Mesh* fw64_assets_load_mesh(fw64AssetDatabase* asset_database, fw64AssetId a
 
 fw64Scene* fw64_assets_load_scene(fw64AssetDatabase* asset_database, fw64AssetId asset_id, fw64Allocator* allocator);
 
-fw64AnimationData* fw64_assets_load_animation_data(fw64AssetDatabase* asset_database, fw64AssetId asset_id, fw64Allocator* allocator);
-
 fw64SkinnedMesh* fw64_assets_load_skinned_mesh(fw64AssetDatabase* asset_database, fw64AssetId asset_id, fw64Allocator* allocator);
+
+fw64AnimationDataSet* fw64_assets_load_animation_dataset(fw64AssetDatabase* asset_database, fw64AssetId asset_id, uint32_t initial_index, fw64Allocator* allocator);
 
 /** 
  * Opens a datasource for an asset with the supplied asset_id or NULL if opening failed.

@@ -26,6 +26,36 @@ class Joint {
     }
 }
 
+class AnimationDataset {
+    name;
+
+    /** The set of all animations that should be contained in this dataset */
+    contents = new Set();
+
+    /** The animation objects that should be written into this dataset */
+    animationData = [];
+
+    constructor(name, animationList = null) {
+        this.name = name;
+        this.contents = new Set(animationList);
+    }
+
+    /** 
+     * Returns true if this datset should contain the animation with the supplied name.
+     * Note that if info.animations is null or contains no animations it will accept all animations*/
+    containsAnimation(name) {
+        if (this.isDefault) {
+            return true;
+        } else {
+            return this.contents.has(name);
+        }
+    }
+
+    get isDefault() {
+        return this.animations === null || this.animations.size === 0;
+    }
+};
+
 class AnimationData {
     animations = [];
     jointIdMap = new Map();  // maps the joint node id to the joint array index
@@ -58,7 +88,7 @@ class Parser {
     buffer = null;
     options = null;
 
-    animationFilter = null;
+    animationDatasets = [];
     jointFilters = [];
     buffers = new BufferInfo();
 
@@ -72,7 +102,7 @@ class Parser {
         this.options = options;
 
         this.data = new AnimationData();
-        this._setupAnimationFilter();
+        this._setupAnimationSets();
         this._setupJointFilters();
         this.parseSkin();
         this.parseAnimations();
@@ -80,14 +110,26 @@ class Parser {
         return this.data;
     }
 
-    _setupAnimationFilter() {
-        if (!this.options.animations)
-            return;
+    _setupAnimationSets() {
+        // set up a default dataset which holds all animations
+        if (!Object.hasOwn(this.options, "animationSets")) {
+            this.animationDatasets.push(new AnimationDataset("default"));
+        }
 
-        this.animationFilter = new Map();
+        for (const animationSet of this.options.animationSets) {
+            // validate each animation set contains the correct fields
+            for (const field of ["name", "animatons"]) {
+                if (!Object.hasOwn(animationSet, field)) {
+                    throw new Error(`Each animation set must have a ${field} field.}`);
+                }
+            }
 
-        for (const animation of this.options.animations) {
-            this.animationFilter.set(animation, false);
+            // ensure name is unique
+            if (this.animationDatasets.find((existingSet) => { return existingSet.name === animationSet.name})) {
+                throw new Error(`duplicate animation set name: ${animationSet.name}`);
+            }
+            
+            this.animationDatasets.push(new AnimationDataset(animationSet.name, animationSet.animations));
         }
     }
 
@@ -219,13 +261,6 @@ class Parser {
         return chunkIndex;
     }
 
-    _shouldParseAnimation(animation) {
-        if (!this.animationFilter)
-            return true;
-        else
-            return this.animationFilter.has(animation);
-    }
-
     _createAnimationTracks(animation) {
         for (let i = 0; i < this.data.joints.length; i++) {
             animation.tracks.push(new Animation.Track());
@@ -234,9 +269,6 @@ class Parser {
 
     parseAnimations() {
         for (const gltfAnimation of this.gltf.animations) {
-            if (!this._shouldParseAnimation(gltfAnimation.name))
-                continue;
-
             const animation = new Animation.Animation(gltfAnimation.name);
             this._createAnimationTracks(animation);
 
@@ -285,12 +317,10 @@ class Parser {
 
             this.data.animations.push(animation);
 
-            if (this.animationFilter) {
-                this.animationFilter.set(animation.name, true);
-            }
+            // todo: add the animation to each dataset that wants it
         }
 
-        this._checkParsedAnimations();
+        this._validateParsedAnimations();
     }
 
     _validateAnimation(animation) {
@@ -304,19 +334,30 @@ class Parser {
         return true;
     }
 
-    _checkParsedAnimations() {
-        if (!this.animationFilter)
-            return;
+    // checks that all animations that are expected to be in a dataset are present
+    _validateParsedAnimations() {
+        for (const animationDataset of this.animationDatasets) {
+            if (animationDataset.isDefault) {
+                continue;
+            }
 
-        const unparsedAnimations = [];
+            const unparsedAnimations = new Set(animationDataset.contents);
+            for (const animation of animationDataset.animations) {
+                unparsedAnimations.delete(animation.name);
+            }
 
-        this.animationFilter.forEach((value, key) => {
-            if (!value)
-                unparsedAnimations.push(key);
-        });
+            if (unparsedAnimations.size > 0) {
+                let count = 0;
+                let list = "";
+                unparsedAnimations.forEach((item) => {
+                    if (count > 0) {
+                        list += ", ";
+                    }
 
-        if (unparsedAnimations.length > 0) {
-            throw new Error("Unable to locate animations: " + unparsedAnimations.join(' '));
+                    list += item;
+                })
+                throw new Error(`Animation set ${animationDataset.name}: missing animations: ${list}`);
+            }
         }
     }
 }

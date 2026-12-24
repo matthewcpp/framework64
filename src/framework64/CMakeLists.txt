@@ -2,7 +2,8 @@ set(common_source_files
     allocator.h allocator.c
     animation_controller.h animation_controller.c
     animation_data.h animation_data.c
-    asset_database.h
+    animation_dataset.h
+    asset_database.h asset_database.c
     audio.h
     box.h box.c
     camera.h camera.c
