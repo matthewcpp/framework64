@@ -26,6 +26,15 @@ typedef enum {
     FW64_N64_SOUND_SLOT_PLAYING
 } fw64N64SoundSlotState;
 
+typedef enum {
+    FW64_N64_MUSIC_STOPPED,
+    /** a track has been requested, waiting for the sequence player to stop before loading it */
+    FW64_N64_MUSIC_PENDING,
+    /** play has been requested, but the audio thread has not started the sequence yet */
+    FW64_N64_MUSIC_STARTING,
+    FW64_N64_MUSIC_PLAYING
+} fw64N64MusicState;
+
 /** Tracks a sound allocated in the sound player.  Slots are indexed by the ALSndId of the sound. */
 typedef struct {
     fw64N64SoundSlotState state;
@@ -52,9 +61,17 @@ struct fw64Audio {
     fw64N64SoundSlot sound_slots[NU_AU_SND_SOUND_MAX];
 
     fw64MusicBank music_bank;
-    int default_music_tempo;
+    fw64N64MusicState music_state;
+    /** the track which is playing, or will be played once the sequence player has stopped */
+    uint32_t music_track;
+    /** value of nuAuFrameCounter when the last play or stop command was sent to the sequence player */
+    uint32_t music_command_frame;
+    /** tempo of the current track in microseconds per quarter note, before applying the playback speed.  0 if unknown */
+    int32_t music_base_tempo;
+    /** tempo last sent to the sequence player */
+    int32_t music_requested_tempo;
+    uint32_t music_tempo_frame;
     float music_playback_speed;
-    fw64AudioStatus music_status;
 };
 
 void fw64_n64_audio_init(fw64Audio* audio);

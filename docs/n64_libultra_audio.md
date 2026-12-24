@@ -5,7 +5,7 @@ This document records how we decided to retire the
 Docker image) and fold its work into the n64_libultra pipeline. It covers what we investigated, what we
 found, and what we decided along the way. It is updated at the end of each phase.
 
-Status: **Phase 0 and Phase 1 complete. Intended changes 1–5 complete. Retiring the container repo is pending. Phase 3 (runtime): step 0 (findings recorded) complete; step 1 (sound player) implemented, awaiting verification; steps 2–4 to do.**
+Status: **Phase 0 and Phase 1 complete. Intended changes 1–5 complete. Retiring the container repo is pending. Phase 3 (runtime): step 0 (findings recorded) complete; step 1 (sound player) complete; step 2 (music player) complete; steps 3–4 to do.**
 
 ## Background: the original architecture
 
@@ -318,7 +318,9 @@ bugs the user saw come from how those wrappers behave:
    desktop `load_musicbank_asset` path bug; documenting the semantics in `audio.h`.
 
 ### Step 1: sound player
-*Status: implemented, awaiting the user's verification.*
+*Status: complete. The user verified it manually (emulator and hardware) with the `audio_banks` example: rapid repeated
+play, stop right after play, stop after the sound finished (a stale handle), and switching banks while a sound played.
+Everything behaved as expected.*
 - `audio.c` plays sounds with `alSndpAllocate`, `alSndpSetSound`, `alSndpPlay`, `alSndpStop`, `alSndpGetState` and
   `alSndpDeallocate` on `nuAuSndPlayer`. No `nuAuSndPlayer*` wrapper is used except `nuAuSndPlayerBankSet` (replaced
   in step 3).
@@ -334,6 +336,35 @@ bugs the user saw come from how those wrappers behave:
 - **`stop_sound`:** on a STARTING sound it sets `stop_requested`, and the stop is sent as soon as the sound reports
   `AL_PLAYING`. A stopped sound reports STOPPED immediately, as on desktop.
 - Loading or unloading a sound bank stops every sound. Waiting for them to finish before freeing the bank is step 3.
+
+### Step 2: music player
+*Status: complete. The user verified it manually (emulator and hardware):*
+- *`audio_banks`: requesting the same track twice doesn't restart it; rapid track changes are clean; stopping during
+  a switch means nothing starts afterwards; stop then immediate restart works; switching banks while music plays works.*
+- *`audio_playback`: the song loops cleanly via the status poll, and the playback speed holds through the song and
+  after it loops.*
+- `audio.c` drives the compact sequence player `nuAuSeqPlayer[0].player` directly (`alCSPPlay`, `alCSPStop`,
+  `alCSPGetState`, `alCSPGetTempo`, `alCSPSetTempo`, `alCSPSetVol`, `alCSeqNew`, `alCSPSetSeq`). The only NuSystem
+  call left is `nuAuSeqPlayerSetNo`, which is just a ROM read into `data_ptr`.
+- **States:** STOPPED, PENDING, STARTING and PLAYING (`fw64Audio.music_state`). The player counts as **idle** when it
+  reports `AL_STOPPED` and at least 2 audio frames have passed since the last play or stop command
+  (`music_command_frame`).
+- **A sequence is loaded only when the player is idle**, so `SetNo` never overwrites a sequence that is still being
+  read.
+  - `play_music` on another track, while music is playing, stopping or starting, sends a stop and goes to PENDING.
+  - `fw64_n64_audio_update` starts the PENDING track once the player is idle.
+  - A later request while PENDING just replaces the pending track.
+- **`play_music` on the track that's already playing, pending or starting does nothing**, as `audio.h` documents.
+- **`stop_music`** sends a stop and reports STOPPED immediately. Every play or stop also clears NuSystem's
+  `NU_AU_SEQ_MODE_PLAYPENDING`, so `nuAuSeqPlayerControl` can never start a sequence on its own.
+- **Status:** PLAYING for PENDING, STARTING and PLAYING. It becomes STOPPED as soon as the track ends (`AL_STOPPING`),
+  so games that loop by polling the status (`audio_playback`) restart cleanly. The restart waits in PENDING while the
+  last notes release.
+- **Playback speed:** while PLAYING, the tempo is read each update. A value that doesn't match the last requested tempo
+  within **1%** is a tempo change in the song and becomes the new base tempo; `base / speed` is then applied. The
+  tolerance is needed because tempo is stored per tick (`uspt = tempo * qnpt`, truncated), so it doesn't read back
+  exactly. At speed 1.0 the tempo is never modified.
+- **`set_music_volume`** clamps to 0–1.
 
 ## Plan
 
