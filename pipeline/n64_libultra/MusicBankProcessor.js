@@ -56,11 +56,32 @@ class N64LibUltraMusicBankProcessor {
             AudioHeader.writeMusicBankHeader(result.songs.map(song => `${song}.mid`), name, this._environment.includeDirectory);
 
             await this._environment.assetBundle.addMusicBank(musicBankPath, name);
+
+            // the size report and warnings are written next to the bank, with a summary in the build output
+            const reportPath = path.join(this._environment.outputDirectory, `${name}.report.txt`);
+            fs.writeFileSync(reportPath, N64LibUltraMusicBankProcessor.reportText(musicBank, result));
+            const warningCount = result.warnings.length === 1 ? "1 warning" : `${result.warnings.length} warnings`;
+            console.log(`Music bank ${name}: .tbl ${AudioBankBuilder.formatSize(fs.statSync(result.tblPath).size)}, ${warningCount}, report: ${reportPath}`);
             console.log(`Successfully created: ${name}`);
         }
         finally {
             tempDir.removeCallback();
         }
+    }
+
+    /** Returns the text of a music bank's report file: its instrument source, size report and warnings */
+    static reportText(musicBank, result) {
+        const lines = [
+            `Music bank ${musicBank.name}`,
+            `Instruments: ${musicBank.soundFont ? `SoundFont ${musicBank.soundFont}` : "N64 General MIDI bank"}`,
+            "",
+            ...result.report,
+            "",
+            result.warnings.length === 0 ? "Warnings: none" : `Warnings (${result.warnings.length}):`,
+            ...result.warnings.map(warning => `    ${warning}`)
+        ];
+
+        return lines.join("\n") + "\n";
     }
 
     /**

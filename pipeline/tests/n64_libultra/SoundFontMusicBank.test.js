@@ -135,6 +135,7 @@ test("a SoundFont instrument bank contains the instruments and samples the songs
 
     const {result, warnings} = await captureConsole(() =>
         AudioBankBuilder.buildInstrumentBank([writeMidi(directory, 19, 60, 36)], "bank", workDir, null, {soundFont: soundFont}));
+    assert.deepStrictEqual(warnings, []);
 
     // the organ and the drum kit, not the piano
     const ins = fs.readFileSync(path.join(workDir, "bank.ins"), "utf8");
@@ -143,7 +144,7 @@ test("a SoundFont instrument bank contains the instruments and samples the songs
     assert.deepStrictEqual(result.samples, {encoded: 2, cached: 0});
 
     // only the warnings of instruments in the bank are reported: the piano's layer reduction is not
-    assert.deepStrictEqual(warnings, []);
+    assert.deepStrictEqual(result.warnings, []);
 
     // the compiled bank refers to both samples, at the output rate the keymaps are tuned for
     const ctl = fs.readFileSync(result.ctlPath);
@@ -153,14 +154,15 @@ test("a SoundFont instrument bank contains the instruments and samples the songs
     assert.ok(fs.statSync(result.tblPath).size >= sampleBytes.reduce((a, b) => a + b, 0));
 });
 
-test("warnings of the instruments a bank uses are reported", async () => {
+test("warnings of the instruments a bank uses are returned rather than printed", async () => {
     const directory = tempDirectory();
     const soundFont = {path: writeSoundFont(directory), cacheDirectory: tempDirectory(), encode: fakeEncode};
 
-    const {warnings} = await captureConsole(() =>
+    const {result, warnings} = await captureConsole(() =>
         AudioBankBuilder.buildInstrumentBank([writeMidi(directory, 0, 60, 36)], "bank", tempDirectory(), null, {soundFont: soundFont}));
 
-    assert.deepStrictEqual(warnings, ["Music bank bank SoundFont warning: Piano: up to 2 overlapping layers reduced to 1"]);
+    assert.deepStrictEqual(result.warnings, ["Piano: up to 2 overlapping layers reduced to 1"]);
+    assert.deepStrictEqual(warnings, []);
 });
 
 test("a second build reads the samples from the cache", async () => {
@@ -208,7 +210,28 @@ test("the size report lists the bank sizes and the sample data of each instrumen
         ...[["p000_Piano", pianoBytes], ["p019_Organ", organBytes], ["drums_Standard", kickBytes]]
             .sort((a, b) => b[1] - a[1]).map(([name, bytes]) => `    ${name}: ${kb(bytes)}`)
     ]);
-    assert.ok(result.report.every(line => logs.includes(line)));
+    // the report is returned for the report file, not printed
+    assert.ok(result.report.every(line => !logs.includes(line)));
+});
+
+test("the report file contains the instrument source, size report and warnings", () => {
+    const result = {report: ["Music bank bank: .ctl 1.0 KB (RAM), .tbl 2.0 KB (ROM); 1 instruments, 1 sounds, 1 samples", "    p000_Piano: 2.0 KB"],
+                    warnings: ["Piano: up to 2 overlapping layers reduced to 1"]};
+
+    assert.strictEqual(MusicBankProcessor.reportText({name: "bank", soundFont: "fonts/test.sf2"}, result), [
+        "Music bank bank",
+        "Instruments: SoundFont fonts/test.sf2",
+        "",
+        ...result.report,
+        "",
+        "Warnings (1):",
+        "    Piano: up to 2 overlapping layers reduced to 1",
+        ""
+    ].join("\n"));
+
+    const gm = MusicBankProcessor.reportText({name: "bank"}, {report: result.report, warnings: []});
+    assert.match(gm, /^Instruments: N64 General MIDI bank$/m);
+    assert.match(gm, /^Warnings: none$/m);
 });
 
 test("the music bank processor reads the SoundFont options", async () => {

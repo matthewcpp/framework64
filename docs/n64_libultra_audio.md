@@ -5,7 +5,7 @@ This document records how we decided to retire the
 Docker image) and fold its work into the n64_libultra pipeline. It covers what we investigated, what we
 found, and what we decided along the way. It is updated at the end of each phase.
 
-Status: **Phase 0 and Phase 1 complete. Intended changes 1–5 complete. Retiring the container repo is pending. Phase 3 (runtime fixes) complete. Phase 4 (SoundFont instrument banks) planned, not started. Open follow-ups: Step 3b (reclaim audio memory) and retiring the container repo.**
+Status: **Phase 0 and Phase 1 complete. Intended changes 1–5 complete. Retiring the container repo is pending. Phase 3 (runtime fixes) complete. Phase 4 (SoundFont instrument banks) steps 1–6 complete, and step 7 (listening and tuning) done for the `audio_banks` songs. Open follow-ups: Step 3b (reclaim audio memory, including more sequence voices), GS drum kit selection, layer loudness compensation, desktop SoundFont rendering, and retiring the container repo.**
 
 ## Background: the original architecture
 
@@ -544,8 +544,9 @@ so a 148 MB file isn't copied around.
      - a new `Sf2Bank.test.js` test for `R''`.
 6. **Integration.** *Status: implemented 2026-12-24. The host tests pass. The user built and listened to the
    `audio_banks` ROM: `erudnext 7` sounds close to VLC and GarageBand, and after the attenuation and release fixes
-   below, the other songs are in the ballpark of VLC and `gfaydark` is much improved. The container pipeline tests
-   should be run again before committing, since `Sf2Bank` changed after they were written.*
+   below, the other songs are in the ballpark of VLC and `gfaydark` is much improved. The user then ran
+   `scripts/n64_libultra/check_audio.sh` and the `Pipeline.test.js` SoundFont test in the container, including after
+   the report file change, and both pass.*
    - **Manifest:** `musicBanks` entries take two optional fields.
      - `soundFont`: a URL, or a path relative to the asset directory.
      - `maxSampleRate`: a positive integer, defaulting to the output rate. It's only valid with `soundFont`; without
@@ -565,10 +566,19 @@ so a 148 MB file isn't copied around.
        `Json2Ins` filtering, then `Sf2Samples.extract` for the `use` files of the written `.ins`, then `BankCompiler`.
      - **Warnings:** only the SoundFont warnings of instruments in the bank are printed, plus bank-wide ones such as
        duplicate presets. `Sf2Bank.convert` returns `warningsByInstrument` for this.
+     - **Report file** (requested by the user): the builder returns the size report and the warnings (`report`,
+       `warnings`) instead of printing them. `MusicBankProcessor` writes them to `<outputDirectory>/<bank>.report.txt`,
+       next to the `.musicbank` and `.instrumentbank` files, and prints one summary line:
+       `Music bank musicbank1: .tbl 1.42 MB, 2 warnings, report: …/musicbank1.report.txt`.
+       - The file lists the instrument source (the SoundFont, or the N64 General MIDI bank), the size report, and
+         the warnings: SoundFont conversion warnings for the bank's instruments, `Json2Ins` pitch-limit warnings, and
+         a warning when the `.ctl` exceeds 64 KB.
+       - It isn't added to the asset bundle, so it never reaches the ROM.
+       - Manifest problems, such as `maxSampleRate` without `soundFont`, and the sample encoding notice still go to
+         the build output.
      - **Size report**, for every music bank, GM included (`bankSizeReport`, also returned as `report`). For example:
        `Music bank musicbank1: .ctl 9.4 KB (RAM), .tbl 1.42 MB (ROM); 15 instruments, 122 sounds, 65 samples (0 encoded, 65 cached)`.
-       It's followed by each instrument's sample data, largest first (shared samples count for each instrument), and
-       a warning if the `.ctl` exceeds 64 KB.
+       It's followed by each instrument's sample data, largest first (shared samples count for each instrument).
    - **`Sf2Samples.extract`** prints `Encoding SoundFont samples, which are cached for later builds...` before its
      first encode.
    - **`audio_banks`:** both music banks use the GeneralUser URL.
@@ -643,8 +653,9 @@ so a 148 MB file isn't copied around.
        banks from that file through the whole pipeline with a cache directory, then rebuilds them directly. It checks
        that the rebuild reads every sample from the cache and produces an identical `.ctl`/`.tbl`, that rates respect
        the cap, and that the song headers are unchanged.
-7. **Listening and tuning:** A/B `erudnext 7` and the other songs on an emulator and hardware, against a SoundFont
-   player using GeneralUser. Adjust the attenuation curve and layer choice if needed; record the results here.
+7. **Listening and tuning.** *Status: done for the `audio_banks` songs (2026-12-24). The user compared all six songs
+   with VLC and GarageBand, and they all sound "really good".* The tuning is the attenuation scale and the release
+   limits, recorded under step 6. Layer loudness compensation was explained and deferred (see *Areas to explore*).
 
 ### Areas to explore if it doesn't sound right
 In rough order of expected benefit:

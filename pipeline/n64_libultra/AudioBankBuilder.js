@@ -80,8 +80,10 @@ async function buildSoundBank(sourceDirectory, name, workDirectory, options = {}
  * generalMidiDirectory, or from a SoundFont when options.soundFont is set (see buildInstrumentBank).  Intermediate
  * files are written to workDirectory.
  *
- * Returns {ctlPath, tblPath, sbkPath, songs, report, samples} where songs is the list of song names, in sequence number
- * order, report is the size report (see bankSizeReport) and samples is {encoded, cached} for SoundFont banks.
+ * Returns {ctlPath, tblPath, sbkPath, songs, report, warnings, samples} where songs is the list of song names, in
+ * sequence number order, report is the size report (see bankSizeReport), warnings lists the warnings about the bank's
+ * instruments and songs, and samples is {encoded, cached} for SoundFont banks.  The report and warnings are returned
+ * rather than printed, so that the caller can write them to a file.
  * options.keepPercussionProgramChanges keeps program changes on MIDI channel 10, see MidiType0.
  * options.includeAllSelectedInstruments set to false only includes instruments which play notes, see Json2Ins.
  * options.outputRate sets the synthesizer output rate the keymaps are tuned for, defaults to N64Defs.AudioOutputRate.
@@ -136,7 +138,7 @@ async function buildMusicBank(sourceDirectory, name, workDirectory, generalMidiD
  * Sf2Bank.DefaultMaxReleaseTime, and encode replaces the sample encoder for testing.
  * Other options are those of buildMusicBank.
  *
- * Returns {ctlPath, tblPath, report, samples}, see buildMusicBank.
+ * Returns {ctlPath, tblPath, report, warnings, samples}, see buildMusicBank.
  */
 async function buildInstrumentBank(type0Paths, name, workDirectory, generalMidiDirectory, options = {}) {
     const midiOptions = {
@@ -170,6 +172,7 @@ async function buildInstrumentBank(type0Paths, name, workDirectory, generalMidiD
     const insPath = path.join(workDirectory, `${name}.ins`);
     json2ins.writeIns(insPath);
     const ins = InsFile.load(insPath);
+    const warnings = [];
     let samples = null;
     let sampleDirectory = generalMidiDirectory;
 
@@ -177,14 +180,10 @@ async function buildInstrumentBank(type0Paths, name, workDirectory, generalMidiD
         // only the warnings of the instruments in this bank are reported, along with those for the whole SoundFont
         const instrumentNames = new Set(ins.objects.filter(object => object.type === "instrument").map(object => object.name));
         const instrumentWarnings = new Set([...soundFontBank.warningsByInstrument.values()].flat());
-        const warnings = [
+        warnings.push(
             ...soundFontBank.warnings.filter(warning => !instrumentWarnings.has(warning)),
             ...[...soundFontBank.warningsByInstrument].filter(([instrument]) => instrumentNames.has(instrument)).flatMap(([, list]) => list)
-        ];
-
-        for (const warning of warnings) {
-            console.warn(`Music bank ${name} SoundFont warning: ${warning}`);
-        }
+        );
 
         samples = await Sf2Samples.extract(sf2, soundFontBank.samples, sampleNames(ins), workDirectory, {
             cacheDirectory: soundFont.cacheDirectory,
@@ -194,9 +193,7 @@ async function buildInstrumentBank(type0Paths, name, workDirectory, generalMidiD
         sampleDirectory = workDirectory;
     }
 
-    for (const warning of json2ins.warnings) {
-        console.warn(`Music bank ${name} warning: ${warning}`);
-    }
+    warnings.push(...json2ins.warnings);
 
     const outputPrefix = path.join(workDirectory, name);
     BankCompiler.compileToFiles(insPath, outputPrefix, sampleDirectory);
@@ -205,11 +202,11 @@ async function buildInstrumentBank(type0Paths, name, workDirectory, generalMidiD
     const tblPath = `${outputPrefix}.tbl`;
     const report = bankSizeReport(`Music bank ${name}`, insPath, ctlPath, tblPath, sampleDirectory, samples);
 
-    for (const line of report) {
-        console.log(line);
+    if (fs.statSync(ctlPath).size > LargeCtlSize) {
+        warnings.push(`the .ctl is larger than ${formatSize(LargeCtlSize)}, it is loaded into RAM`);
     }
 
-    return {ctlPath: ctlPath, tblPath: tblPath, report: report, samples: samples};
+    return {ctlPath: ctlPath, tblPath: tblPath, report: report, warnings: warnings, samples: samples};
 }
 
 /** Returns the sample files used by the sounds of an .ins file, in definition order */
@@ -258,10 +255,6 @@ function bankSizeReport(description, insPath, ctlPath, tblPath, sampleDirectory,
         `${instruments.length} instruments, ${sounds.size} sounds, ${sampleCount} samples${cacheSummary}`
     ];
 
-    if (ctlSize > LargeCtlSize) {
-        lines.push(`${description} warning: the .ctl is larger than ${formatSize(LargeCtlSize)}, it is loaded into RAM`);
-    }
-
     for (const instrument of instrumentSizes) {
         lines.push(`    ${instrument.name}: ${formatSize(instrument.bytes)}`);
     }
@@ -285,5 +278,6 @@ module.exports = {
     buildMusicBank: buildMusicBank,
     buildInstrumentBank: buildInstrumentBank,
     bankSizeReport: bankSizeReport,
+    formatSize: formatSize,
     generalMidiDirectory: generalMidiDirectory
 };

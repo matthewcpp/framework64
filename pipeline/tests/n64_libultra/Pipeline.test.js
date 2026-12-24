@@ -84,6 +84,7 @@ test("audio_banks example pipeline produces the expected audio outputs", {skip: 
         assert.ok(musicBank.subarray(12).equals(expectedSbk), `${bank} sbk`);
 
         assert.strictEqual(fs.readFileSync(path.join(includeDir, `music_bank_${bank}.h`), "utf8"), expectedHeader(`music_bank_${bank}`, songs));
+        assert.match(fs.readFileSync(path.join(outputDir, `${bank}.report.txt`), "utf8"), /^Instruments: N64 General MIDI bank$/m);
     }
 });
 
@@ -126,5 +127,6 @@ test("audio_banks example pipeline builds its music banks from a SoundFont", {sk
         }
 
         assert.strictEqual(fs.readFileSync(path.join(includeDir, `music_bank_${bank}.h`), "utf8"), expectedHeader(`music_bank_${bank}`, songs));
+        assert.match(fs.readFileSync(path.join(outputDir, `${bank}.report.txt`), "utf8"), /^Instruments: SoundFont /m);
     }
 });
