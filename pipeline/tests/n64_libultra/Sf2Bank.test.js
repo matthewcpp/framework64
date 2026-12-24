@@ -103,7 +103,20 @@ test("instrument generators are overridden by local zones and preset generators 
     // keys intersect, pan -200 + 50, attenuation 30 + 30 (the preset global zone), the preset root key override is not allowed
     assert.deepStrictEqual([sound.keymap.keyMin, sound.keymap.keyMax, sound.keymap.keyBase], [40, 60, 60]);
     assert.strictEqual(sound.pan, Math.round(64 - 150 * 64 / 500));
+    // attenuation is scaled by 0.4 like EMU sound cards and FluidSynth, see Sf2Bank.AttenuationScale
+    assert.strictEqual(sound.volume, Math.round(127 * Math.pow(10, -60 * 0.4 / 200)));
+});
+
+test("initial attenuation is scaled by 0.4, as by EMU sound cards and FluidSynth", () => {
+    assert.strictEqual(Sf2Bank.AttenuationScale, 0.4);
+
+    // 150 cB, about GeneralUser's strings: 15 dB as specified, 6 dB as played by FluidSynth
+    const [sound] = soundsOf(convertInstrument([sample("s")], [zone(0, [[Generator.initialAttenuation, 150]])]));
     assert.strictEqual(sound.volume, Math.round(127 * Math.pow(10, -60 / 200)));
+
+    // the sustain level of the volume envelope is not scaled
+    const [sustained] = soundsOf(convertInstrument([sample("s")], [zone(0, [[Generator.sustainVolEnv, 150]])]));
+    assert.strictEqual(sustained.envelope.decayVolume, Math.round(127 * Math.pow(10, -150 / 200)));
 });
 
 test("combined values are clamped to the specification ranges", () => {
@@ -171,7 +184,7 @@ test("linked stereo samples are mixed to a single centred sound", () => {
     assert.strictEqual(sounds.length, 1);
     assert.strictEqual(sounds[0].use, "sf0_1_r32000.aifc");
     assert.strictEqual(sounds[0].pan, 64);
-    assert.strictEqual(sounds[0].volume, Math.round(127 * Math.pow(10, -10 / 200)));
+    assert.strictEqual(sounds[0].volume, Math.round(127 * Math.pow(10, -10 * 0.4 / 200)));
     assert.deepStrictEqual(sounds[0].sample, {sample: 0, linkedSample: 1, linkedStart: 146, start: 0, end: 100, loop: null, sourceRate: 32000, encodeRate: 32000});
     assert.deepStrictEqual(result.warnings, []);
 });
@@ -257,14 +270,16 @@ test("a keyBase that cannot be represented is clamped with a warning", () => {
 });
 
 test("volume envelopes are converted to microseconds and libultra volumes", () => {
+    // a looped sample and a long release limit, so that the release is not limited, see the release tests below
     const result = convertInstrument([sample("s")], [zone(0, [
+        [Generator.sampleModes, 1],
         [Generator.delayVolEnv, -12000],
         [Generator.attackVolEnv, 0],
         [Generator.holdVolEnv, -12000],
         [Generator.decayVolEnv, 1200],
         [Generator.sustainVolEnv, 60],
         [Generator.releaseVolEnv, 0]
-    ])]);
+    ])], {convert: {maxReleaseTime: 10}});
 
     // decay is the time for 100 dB, reaching a sustain level of 6 dB takes 6% of it.  -12000 timecents is 2^-10 s
     assert.deepStrictEqual(soundsOf(result)[0].envelope, {
@@ -285,6 +300,35 @@ test("default envelopes have short times and full sustain, silent sustain levels
     assert.deepStrictEqual([envelope.decayTime, envelope.decayVolume], [977 + 1000000, 0]);
 });
 
+test("release times are limited to maxReleaseTime, 0.25 s by default", () => {
+    assert.strictEqual(Sf2Bank.DefaultMaxReleaseTime, 0.25);
+    const looped = [zone(0, [[Generator.sampleModes, 1], [Generator.releaseVolEnv, 1200]])];
+
+    // a release of 1200 timecents is 2 s
+    assert.strictEqual(soundsOf(convertInstrument([sample("s")], looped))[0].envelope.releaseTime, 250000);
+    assert.strictEqual(soundsOf(convertInstrument([sample("s")], looped, {convert: {maxReleaseTime: 0.5}}))[0].envelope.releaseTime, 500000);
+    assert.strictEqual(soundsOf(convertInstrument([sample("s")], looped, {convert: {maxReleaseTime: 5}}))[0].envelope.releaseTime, 2000000);
+
+    for (const maxReleaseTime of [0, -1, "1"]) {
+        assert.throws(() => convertInstrument([sample("s")], looped, {convert: {maxReleaseTime: maxReleaseTime}}), /maxReleaseTime must be a positive number/);
+    }
+});
+
+test("one-shot releases are limited to the time the sample plays at the lowest key", () => {
+    // 32000 points at 32000 Hz play for 1 s at the root key 60, and for 2 s at key 48, one octave lower
+    const long = sample("s", {data: new Array(32000).fill(0)});
+    const release = zones => soundsOf(convertInstrument([long], zones, {convert: {maxReleaseTime: 10}}))[0].envelope.releaseTime;
+
+    assert.strictEqual(release([zone(0, [[Generator.keyRange, {lo: 60, hi: 72}], [Generator.releaseVolEnv, 2400]])]), 1000000);
+    assert.strictEqual(release([zone(0, [[Generator.keyRange, {lo: 48, hi: 72}], [Generator.releaseVolEnv, 2400]])]), 2000000);
+    // above the root key the sample plays faster, up to the synthesizer's maximum pitch ratio of 2
+    assert.strictEqual(release([zone(0, [[Generator.keyRange, {lo: 84, hi: 96}], [Generator.releaseVolEnv, 2400]])]), 500000);
+    // a shorter release is kept, and looped sounds are not limited by their sample's length
+    assert.strictEqual(release([zone(0, [[Generator.keyRange, {lo: 60, hi: 72}], [Generator.releaseVolEnv, 0]])]), 1000000);
+    assert.strictEqual(release([zone(0, [[Generator.keyRange, {lo: 60, hi: 72}], [Generator.releaseVolEnv, -1200]])]), 500000);
+    assert.strictEqual(release([zone(0, [[Generator.keyRange, {lo: 60, hi: 72}], [Generator.releaseVolEnv, 2400], [Generator.sampleModes, 1]])]), 4000000);
+});
+
 test("key scaled hold and decay are evaluated at the middle key of each key range", () => {
     const result = convertInstrument([sample("s"), sample("t")], [
         zone(0, [[Generator.keyRange, {lo: 70, hi: 74}], [Generator.decayVolEnv, 1200], [Generator.keynumToVolEnvDecay, 100], [Generator.sustainVolEnv, 1000]]),
@@ -299,9 +343,10 @@ test("key scaled hold and decay are evaluated at the middle key of each key rang
 });
 
 test("identical envelopes are shared", () => {
+    // looped, so that the release is not limited by the playing time of the samples at their different keys
     const result = convertInstrument([sample("a"), sample("b")], [
-        zone(0, [[Generator.keyRange, {lo: 0, hi: 59}], [Generator.releaseVolEnv, 0]]),
-        zone(1, [[Generator.keyRange, {lo: 60, hi: 127}], [Generator.releaseVolEnv, 0]])
+        zone(0, [[Generator.keyRange, {lo: 0, hi: 59}], [Generator.releaseVolEnv, 0], [Generator.sampleModes, 1]]),
+        zone(1, [[Generator.keyRange, {lo: 60, hi: 127}], [Generator.releaseVolEnv, 0], [Generator.sampleModes, 1]])
     ]);
 
     assert.strictEqual(result.bank.envelopes.length, 1);

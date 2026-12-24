@@ -47,6 +47,37 @@ const FullRange = {lo: 0, hi: 127};
 const DrumBank = 128;
 const MaxSustain = 1000; // centibels of attenuation, the specification treats 100 dB as silence
 
+/*
+    Scale applied to the initialAttenuation generator when it is converted to a sound's volume.
+
+    The SoundFont specification defines initialAttenuation in centibels, but the EMU sound cards the format was created
+    for (Sound Blaster AWE32 and Live) applied only 0.4 of it, and FluidSynth (which renders MIDI in VLC, among others)
+    does the same by default.  Most General MIDI SoundFonts, including GeneralUser GS and FluidR3, were balanced by ear
+    on such players, so applying the full specified attenuation makes heavily attenuated instruments far too quiet
+    compared with the others.  For example GeneralUser's strings are attenuated by about 15 dB, which buried them under
+    the brass in gfaydark (volume 23 against 127); with this scale they are attenuated by about 6 dB (volume 64).
+    This is a property of the player a SoundFont was balanced on, not of a particular SoundFont, so it applies to all of
+    them.  A SoundFont balanced on a player that follows the specification exactly would need a scale of 1.
+    Only initialAttenuation is scaled, the volume envelope's sustain level is not.
+*/
+const AttenuationScale = 0.4;
+
+/*
+    Default maximum release time of a sound, in seconds.
+
+    This is a limit of the N64, not of a SoundFont.  The compact sequence player has a fixed number of voices
+    (NU_AU_SEQ_VOICE_MAX, 24) and never steals one: when every voice is in use, a new note is silently dropped
+    (__n_mapVoice in n_seqplayer.c).  A voice is held until its release ends, so long releases fill the voices.
+    SoundFonts are designed for players with many voices (FluidSynth has 256), with releases such as 1.5 s for
+    GeneralUser's strings, while the N64 General MIDI bank uses 0.2 to 0.4 s.  In gfaydark, GeneralUser's releases
+    dropped about three quarters of the notes, most of the French horn part among them; with this limit about as many
+    are dropped as with the N64 General MIDI bank.  A sparse song can afford a longer limit (the maxReleaseTime option).
+*/
+const DefaultMaxReleaseTime = 0.25;
+
+// The resampler clamps the pitch ratio of a voice to just under 2.0 (MAX_RATIO in n_resample.c)
+const MaxPitchRatio = 2;
+
 /**
  * Converts the General MIDI presets of a SoundFont to the JSON instrument bank description used by Json2Ins (the
  * format of n64_gm.json).  Bank 0 presets become programs 0-127 and bank 128 preset 0 becomes the drum kit
@@ -60,7 +91,9 @@ const MaxSustain = 1000; // centibels of attenuation, the specification treats 1
  * encoded before compiling the bank.  Each sample is encoded at min(its rate, maxSampleRate), and keymaps are tuned for
  * the synthesizer output rate, which is the returned bank's sampleRate.
  *
- * Returns {bank, samples, warnings}.  samples maps each virtual file name to
+ * Returns {bank, samples, warnings, warningsByInstrument}.  warnings lists every warning, and warningsByInstrument maps
+ * an instrument name to the warnings produced while converting it, so that a bank can report only the warnings of the
+ * instruments it uses.  samples maps each virtual file name to
  * {sample, linkedSample, linkedStart, start, end, loop, sourceRate, encodeRate}: indices into sf2.samples (linkedSample
  * and linkedStart are null for mono sounds), the sample point range in the SoundFont's sample data (the linked sample
  * has the same length, starting at linkedStart), the loop range ({start, end}, or null for one-shot sounds) and the
@@ -70,6 +103,7 @@ const MaxSustain = 1000; // centibels of attenuation, the specification treats 1
 function convert(sf2, options = {}) {
     const outputRate = options.outputRate ?? N64Defs.AudioOutputRate;
     const maxSampleRate = options.maxSampleRate ?? outputRate;
+    const maxReleaseTime = options.maxReleaseTime ?? DefaultMaxReleaseTime;
 
     for (const [name, value] of [["outputRate", outputRate], ["maxSampleRate", maxSampleRate]]) {
         if (!Number.isInteger(value) || value <= 0) {
@@ -77,7 +111,11 @@ function convert(sf2, options = {}) {
         }
     }
 
-    return new Converter(sf2, outputRate, maxSampleRate).convert();
+    if (!(typeof maxReleaseTime === "number" && maxReleaseTime > 0)) {
+        throw new Error(`maxReleaseTime must be a positive number of seconds, found: ${maxReleaseTime}`);
+    }
+
+    return new Converter(sf2, outputRate, maxSampleRate, maxReleaseTime).convert();
 }
 
 /**
@@ -129,18 +167,22 @@ class Converter {
     _sf2;
     _outputRate;
     _maxSampleRate;
+    /** in microseconds */
+    _maxReleaseTime;
 
     _bank = {envelopes: [], keymaps: [], sounds: [], instruments: [], bank: null};
     _samples = new Map();
     _warnings = [];
+    _warningsByInstrument = new Map();
     /** envelope JSON to its index, so that identical envelopes are shared */
     _envelopeIndices = new Map();
     _nextCandidateId = 0;
 
-    constructor(sf2, outputRate, maxSampleRate) {
+    constructor(sf2, outputRate, maxSampleRate, maxReleaseTime) {
         this._sf2 = sf2;
         this._outputRate = outputRate;
         this._maxSampleRate = maxSampleRate;
+        this._maxReleaseTime = Math.round(maxReleaseTime * 1e6);
     }
 
     convert() {
@@ -180,11 +222,12 @@ class Converter {
             this._bank.bank.percussionDefault = this._addInstrument(drumKit, "drums");
         }
 
-        return {bank: this._bank, samples: this._samples, warnings: this._warnings};
+        return {bank: this._bank, samples: this._samples, warnings: this._warnings, warningsByInstrument: this._warningsByInstrument};
     }
 
     /** Converts a preset to an instrument and returns its index.  prefix makes the object names unique */
     _addInstrument(preset, prefix) {
+        const firstWarning = this._warnings.length;
         const candidates = this._candidates(preset);
         const columns = this._columns(preset, candidates);
         const instrument = {name: `${prefix}_${identifier(preset.name)}`.replace(/_$/, ""), volume: 127, pan: 64, sounds: []};
@@ -202,6 +245,10 @@ class Converter {
                     instrument.sounds.push(this._addSound(prefix, preset, keys, layer.velocities, layer.result));
                 }
             }
+        }
+
+        if (this._warnings.length > firstWarning) {
+            this._warningsByInstrument.set(instrument.name, this._warnings.slice(firstWarning));
         }
 
         this._bank.instruments.push(instrument);
@@ -470,7 +517,7 @@ class Converter {
             keyBase = clamped;
         }
 
-        this._bank.keymaps.push({
+        const keymap = {
             name: `${prefix}_k${index}`,
             velocityMin: velocities.lo,
             velocityMax: velocities.hi,
@@ -478,22 +525,45 @@ class Converter {
             keyMax: keys.hi,
             keyBase: keyBase,
             detune: Math.round(cents - 100 * Math.round(cents / 100))
-        });
+        };
+        this._bank.keymaps.push(keymap);
 
         this._bank.sounds.push({
             name: `${prefix}_s${index}`,
             use: this._addSample(result, nominalRate, encodeRate),
             pan: Math.round(result.pan < 0 ? 64 + result.pan * 64 / 500 : 64 + result.pan * 63 / 500),
-            volume: Math.round(127 * Math.pow(10, -result.attenuation / 200)),
-            envelope: this._addEnvelope(candidate.envelope, middleKey),
+            // see AttenuationScale
+            volume: Math.round(127 * Math.pow(10, -result.attenuation * AttenuationScale / 200)),
+            envelope: this._addEnvelope(candidate.envelope, middleKey, this._releaseLimit(candidate, keymap, encodeRate)),
             keymap: this._bank.keymaps.length - 1
         });
 
         return index;
     }
 
-    /** Returns the index of the envelope for a candidate envelope played at a key, sharing identical envelopes */
-    _addEnvelope(envelope, key) {
+    /**
+     * Returns the longest release time, in microseconds, of a sound: maxReleaseTime (see DefaultMaxReleaseTime), and for
+     * a one-shot sound the time its sample takes to play at its lowest key.  libultra holds a voice until its release
+     * ends even after a one-shot sample has finished, while SoundFont players free it when the sample ends: a GeneralUser
+     * crash cymbal has a release of 48.5 s but a sample of about 3 s.
+     */
+    _releaseLimit(candidate, keymap, encodeRate) {
+        if (candidate.loop !== null) {
+            return this._maxReleaseTime;
+        }
+
+        const points = (candidate.end - candidate.start) * encodeRate / candidate.sample.sampleRate;
+        const ratio = Math.min(MaxPitchRatio, Math.pow(2, ((keymap.keyMin - keymap.keyBase) * 100 + keymap.detune) / 1200));
+        const playingTime = Math.ceil(1e6 * points / (this._outputRate * ratio));
+
+        return Math.min(this._maxReleaseTime, playingTime);
+    }
+
+    /**
+     * Returns the index of the envelope for a candidate envelope played at a key, with its release limited to
+     * releaseLimit microseconds, sharing identical envelopes
+     */
+    _addEnvelope(envelope, key, releaseLimit) {
         const hold = envelope.hold + envelope.keynumToHold * (60 - key);
         const decay = envelope.decay + envelope.keynumToDecay * (60 - key);
         const sustain = Math.min(envelope.sustain, MaxSustain);
@@ -504,7 +574,7 @@ class Converter {
             attackVolume: 127,
             decayTime: timecentsToMicroseconds(hold) + Math.round(timecentsToMicroseconds(decay) * sustain / MaxSustain),
             decayVolume: sustain >= MaxSustain ? 0 : Math.round(127 * Math.pow(10, -sustain / 200)),
-            releaseTime: timecentsToMicroseconds(envelope.release)
+            releaseTime: Math.min(timecentsToMicroseconds(envelope.release), releaseLimit)
         };
 
         const envelopeKey = JSON.stringify(converted);
@@ -564,6 +634,8 @@ class Converter {
 }
 
 module.exports = {
+    AttenuationScale: AttenuationScale,
+    DefaultMaxReleaseTime: DefaultMaxReleaseTime,
     convert: convert,
     lookupSound: lookupSound
 };

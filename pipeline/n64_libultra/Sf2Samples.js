@@ -101,6 +101,10 @@ async function extract(sf2, samples, names, destDirectory, options) {
             counts.cached += 1;
         }
         else {
+            if (counts.encoded === 0) {
+                console.log("Encoding SoundFont samples, which are cached for later builds...");
+            }
+
             const workDirectory = fs.mkdtempSync(path.join(cacheDirectory, ".encode-"));
 
             try {
