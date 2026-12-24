@@ -211,6 +211,24 @@ test("keymaps are tuned for the output rate from the sample's encode rate, root 
     assert.deepStrictEqual([sound.keymap.keyBase, sound.keymap.detune, sound.sample.encodeRate, sound.use], [72, 0, 16000, "sf0_r16000.aifc"]);
 });
 
+test("resampled loops are encoded at the rate giving a whole number of loop points, and tuned for it", () => {
+    const looped = sample("s", {data: new Array(1200).fill(0), sampleRate: 44100, loopStart: 100, loopEnd: 1100});
+
+    // 1000 loop points at 32000 / 44100 is 725.6 points, rounded to 726: 44100 * 726 / 1000 = 32016.6 Hz
+    let [sound] = soundsOf(convertInstrument([looped], [zone(0, [[Generator.sampleModes, 1]])]));
+    const exactRate = 44100 * 726 / 1000;
+    const cents = 1200 * Math.log2(exactRate / 32000);
+    assert.strictEqual(sound.sample.encodeRate, exactRate);
+    assert.strictEqual(sound.use, "sf0_r32000_loop.aifc");
+    assert.deepStrictEqual([sound.keymap.keyBase, sound.keymap.detune], [60 - Math.round(cents / 100), Math.round(cents)]);
+
+    // one-shot sounds, and loops which are not resampled, use the capped rate
+    [sound] = soundsOf(convertInstrument([looped], [zone(0)]));
+    assert.strictEqual(sound.sample.encodeRate, 32000);
+    [sound] = soundsOf(convertInstrument([looped], [zone(0, [[Generator.sampleModes, 1]])], {convert: {maxSampleRate: 48000}}));
+    assert.strictEqual(sound.sample.encodeRate, 44100);
+});
+
 test("zones with a scale tuning other than 100 get a keymap per key, splitting their whole column", () => {
     const result = convertInstrument([sample("drum", {originalPitch: 36}), sample("other")], [
         zone(0, [[Generator.keyRange, {lo: 35, hi: 37}], [Generator.velRange, {lo: 0, hi: 63}], [Generator.scaleTuning, 0], [Generator.fineTune, 30]]),

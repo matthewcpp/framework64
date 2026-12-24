@@ -64,7 +64,8 @@ const MaxSustain = 1000; // centibels of attenuation, the specification treats 1
  * {sample, linkedSample, linkedStart, start, end, loop, sourceRate, encodeRate}: indices into sf2.samples (linkedSample
  * and linkedStart are null for mono sounds), the sample point range in the SoundFont's sample data (the linked sample
  * has the same length, starting at linkedStart), the loop range ({start, end}, or null for one-shot sounds) and the
- * rates.  Loop points are in the same sample data positions as start and end.
+ * rates.  Loop points are in the same sample data positions as start and end.  encodeRate is the exact rate the
+ * keymaps are tuned for, and may be fractional for resampled loops.
  */
 function convert(sf2, options = {}) {
     const outputRate = options.outputRate ?? N64Defs.AudioOutputRate;
@@ -442,7 +443,8 @@ class Converter {
 
     _addSound(prefix, preset, keys, velocities, result) {
         const candidate = result.candidate;
-        const encodeRate = Math.min(candidate.sample.sampleRate, this._maxSampleRate);
+        const nominalRate = Math.min(candidate.sample.sampleRate, this._maxSampleRate);
+        const encodeRate = Converter._encodeRate(candidate, nominalRate);
         const index = this._bank.sounds.length;
 
         // the synthesizer plays a sample at the output rate when the pitch ratio is 1.0, see docs/n64_libultra_audio.md
@@ -480,7 +482,7 @@ class Converter {
 
         this._bank.sounds.push({
             name: `${prefix}_s${index}`,
-            use: this._addSample(result, encodeRate),
+            use: this._addSample(result, nominalRate, encodeRate),
             pan: Math.round(result.pan < 0 ? 64 + result.pan * 64 / 500 : 64 + result.pan * 63 / 500),
             volume: Math.round(127 * Math.pow(10, -result.attenuation / 200)),
             envelope: this._addEnvelope(candidate.envelope, middleKey),
@@ -514,11 +516,28 @@ class Converter {
         return this._envelopeIndices.get(envelopeKey);
     }
 
+    /**
+     * Returns the rate a candidate's sample is encoded at, given the rate it is resampled to.  A resampled loop must
+     * keep a whole number of points to stay seamless and in tune, so the rate is adjusted to give the nearest whole loop
+     * length.  The result may be fractional, the keymaps are tuned for it (see Resampler).
+     */
+    static _encodeRate(candidate, nominalRate) {
+        const sourceRate = candidate.sample.sampleRate;
+
+        if (candidate.loop === null || nominalRate === sourceRate) {
+            return nominalRate;
+        }
+
+        const loopLength = candidate.loop.end - candidate.loop.start;
+        const resampledLength = Math.max(2, Math.round(loopLength * nominalRate / sourceRate));
+        return sourceRate * resampledLength / loopLength;
+    }
+
     /** Returns the virtual file name of the sample a result plays, adding it to the samples map */
-    _addSample(result, encodeRate) {
+    _addSample(result, nominalRate, encodeRate) {
         const candidate = result.candidate;
         const linked = result.linked;
-        let name = `sf${candidate.sampleIndex}${linked ? `_${linked.sampleIndex}` : ""}_r${encodeRate}${candidate.loop ? "_loop" : ""}`;
+        let name = `sf${candidate.sampleIndex}${linked ? `_${linked.sampleIndex}` : ""}_r${nominalRate}${candidate.loop ? "_loop" : ""}`;
 
         if (candidate.offsetsChanged) {
             const range = JSON.stringify([candidate.start, candidate.end, candidate.loop]);

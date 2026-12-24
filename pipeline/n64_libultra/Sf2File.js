@@ -80,7 +80,7 @@ function readName(data, offset) {
 
 /**
  * Reads a SoundFont 2 file.  Only the preset, instrument and sample header data is held in memory.  The location of the
- * sample data is recorded, and sample points are read from the file on request by readSamples, so that large
+ * sample data is recorded, and sample points are read from the file on request by readSamples and readPoints, so that large
  * SoundFonts are never loaded completely.
  *
  * Zones have the form {generators, keyRange, velRange}.  generators is a Map from generator operator to its amount, a
@@ -130,14 +130,23 @@ class Sf2File {
             throw new Error(`${this.path}: sample ${sample.name} is stored in ROM, which is not supported`);
         }
 
-        const count = sample.end - sample.start;
+        return this.readPoints(sample.start, sample.end);
+    }
+
+    /** Returns the sample points from start (inclusive) to end (exclusive) of the sample data as an Int16Array */
+    readPoints(start, end) {
+        if (!(Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start <= end && end <= this._sampleDataLength)) {
+            throw new Error(`${this.path}: sample point range ${start}-${end} is outside the sample data (${this._sampleDataLength} points)`);
+        }
+
+        const count = end - start;
         const data = Buffer.alloc(count * 2);
         const file = fs.openSync(this.path, "r");
 
         try {
-            const bytesRead = fs.readSync(file, data, 0, data.length, this._sampleDataOffset + sample.start * 2);
+            const bytesRead = fs.readSync(file, data, 0, data.length, this._sampleDataOffset + start * 2);
             if (bytesRead !== data.length) {
-                throw new Error(`${this.path}: unexpected end of file reading sample ${sample.name}`);
+                throw new Error(`${this.path}: unexpected end of file reading sample points ${start}-${end}`);
             }
         }
         finally {

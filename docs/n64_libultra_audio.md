@@ -368,16 +368,7 @@ so a 148 MB file isn't copied around.
 - `sampleVolume = 127 × 10^(−initialAttenuation / 200)`, the spec formula, to be adjusted by ear in step 7 if needed;
 - `samplePan` maps −500…500 onto 0–127, with 64 as centre.
 
-**Sample extraction:**
-- `AiffWriter.js` writes mono 16-bit AIFF from PCM, with `MARK` plus an `INST` sustain loop for looped zones.
-- Resampling to `R'` goes through ffmpeg, scaling the loop points by `R' / R`.
-- Stereo pairs are mixed before resampling.
-- Step 5 starts by checking how `vadpcm_enc` reads AIFF loops and aligns them to 16-sample frames (`-l`), and whether
-  the encoded loop points need adjusting.
-
-**Encoded-sample cache:** keyed by the SoundFont's identity (its URL, or its path, size and mtime), the sample index or
-indices, `R'`, the loop points and the pipeline's cache version. Entries are written atomically (to a temp file, then
-renamed), so two music banks, or an interrupted build, can't leave a half-written file.
+**Sample extraction and the encoded-sample cache:** see step 5.
 
 ### Steps
 1. **Cache directory plumbing.** *Status: complete. The user verified it: `prepare_example_assets` for `audio_banks`
@@ -498,8 +489,58 @@ renamed), so two music banks, or an interrupted build, can't leave a half-writte
      - `Sf2Bank.test.js` (19 synthetic tests, plus 2 with `FW64_TEST_SOUNDFONT`);
      - three `Json2Ins.test.js` tests for the percussion fix that run without the GM bank. The drum kit test fails
        without the fix.
-5. **Sample extraction:** `AiffWriter.js`, resampling with loop scaling, VADPCM encoding, and the encoded-sample
-   cache. This step starts with the `vadpcm_enc` loop experiment.
+5. **Sample extraction.** *Status: complete. The host tests pass, and the user verified it in the n64_libultra
+   container with `scripts/n64_libultra/check_audio.sh`, including the real VADPCM encode test. The 726-point loop
+   was stretched to 1,452, the 1,024-point loop kept, and the one-shot has no loop.*
+   - **`vadpcm_enc` loop experiment** (`scripts/n64_libultra/vadpcm_loop_experiment.sh`, run by the user in the
+     container). It encodes synthetic AIFFs with seamless loops and reports the results:
+     - **loop points are kept exactly**, with no frame alignment (1001–2001 stays 1001–2001);
+     - the loop state is the 16-point frame containing the loop start;
+     - **the loop count is always `0xFFFFFFFF`** (forever);
+     - **seams are within ADPCM noise**: about ±25 for normal loops, about ±120 for a 30-point loop;
+     - **loops shorter than 800 points are repeated** up to at least 800 by default (100 → 800, 726 → 1452; `-l 16`
+       turns this off). This is kept: the manual allows at most two loop crossings per audio frame, and at 32 kHz,
+       60 fps and up to 2× pitch a frame reads about 1,070 source points;
+     - **`SSND` size:** when the number of 9-byte frames is odd, `vadpcm_enc` includes the chunk's pad byte in the
+       `SSND` size. So `Aifc.soundData`, and the `.tbl` data, has one extra byte. That matches the `ic.exe`
+       references (the GM and SFX banks are byte-identical), and the byte after the last frame is never decoded.
+       The `-t` sizes in the experiment (1,738 = 193 × 9 + 1 and 1,144 = 127 × 9 + 1) are this padding. They were
+       first misread as an 8-byte length bug, until the container encode test showed the padding.
+     - **`-t`** truncates after the frame following the loop end. The pipeline doesn't use it and truncates looped
+       samples itself (see the resampler), which gives the same length and keeps the point data under its control;
+     - `vadpcm_dec` writes big-endian points.
+   - **`Resampler.js`:** a Kaiser-windowed sinc (β 8, 16 zero crossings, cutoff 0.95 × the lower Nyquist frequency),
+     using a 512-phase table.
+     - **Loops:** a looped sample's points from the output loop start `s' = ceil(start × ratio)` onwards are
+       interpolated from the source loop's periodic extension, so the output loop is **exactly periodic and seamless**.
+       The ratio must give a whole number of loop points.
+     - **Truncation:** looped output stops one frame after the frame containing the loop end, filled with the
+       repeating loop. That part is never played.
+     - **Quality:** a 1 kHz sine at 44.1 → 32 kHz is within about 1 LSB, a 20 kHz tone is removed (peak 1), and one
+       second of 44.1 kHz audio takes about 13 ms.
+   - **`Sf2Bank` exact loop rates:** a looped sample that is resampled is encoded at `R'' = R × L'/L`, where
+     `L' = max(2, round(L × R'/R))`, so its loop is a whole number of points. The keymap is tuned from `R''`, which
+     may be fractional: for example 1000 points at 44.1 kHz give L' = 726 and R'' = 32016.6 Hz. The virtual name keeps
+     `_r<R'>`.
+   - **`Sf2File.readPoints(start, end)`** reads any range of the sample data, for address offsets and linked samples.
+   - **`AiffWriter.js`:** mono 16-bit AIFF with `COMM` (the rate as an 80-bit extended value, rounded to an integer;
+     the header rate isn't used downstream), plus `MARK` and an `INST` forward sustain loop, and `SSND`.
+   - **`Sf2Samples.js`:**
+     - `preparePoints` reads the points, mixes stereo pairs as `(l + r) / 2`, and resamples or truncates.
+     - `encode` writes the AIFF, runs `tabledesign` and `vadpcm_enc` (default `-l`), and checks the AIFC loop: the
+       same start, and a length that is a whole number of repeats.
+     - `extract(sf2, samples, names, destDirectory, {cacheDirectory, soundFontKey, encode})` copies each sample from
+       `<cacheDirectory>/soundfont_samples/<soundFontKey>/v<CacheVersion>/<name>`, encoding it first if it isn't
+       cached. It encodes in a temporary directory inside the cache, then renames the file into place, so a failed
+       encode leaves nothing behind. It returns `{encoded, cached}`.
+     - `soundFontKey(filePath)` hashes the absolute path, size and mtime.
+     - `CacheVersion` must be bumped whenever the encode output changes.
+   - **Tests:**
+     - `Resampler.test.js`: accuracy, anti-aliasing, exact periodicity and seams, short loops, clipping;
+     - `AiffWriter.test.js`: the chunk layout, 80-bit rates and loop markers;
+     - `Sf2Samples.test.js`: mixing, resampling, cache hits and misses, failed encodes, the SoundFont key, and a
+       container-only real encode that checks the loop points, including the 800-point stretch;
+     - a new `Sf2Bank.test.js` test for `R''`.
 6. **Integration:**
    - the `soundFont` option in `buildMusicBank` and `MusicBankProcessor`, and the size report;
    - `audio_banks` switches both music banks to the GeneralUser URL;
