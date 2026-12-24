@@ -112,7 +112,8 @@ async function buildMusicBank(sourceDirectory, name, workDirectory, generalMidiD
     }
 
     const sbkPath = path.join(workDirectory, `${name}.sbk`);
-    SequenceBank.writeFile(sbkPath, compressedPaths);
+    // the runtime reads each sequence into a fixed size buffer
+    SequenceBank.writeFile(sbkPath, compressedPaths, {maxSequenceSize: N64Defs.SequenceBufferSize});
 
     // filter the General MIDI bank to only the instruments needed to play the songs
     const json2ins = Json2Ins.load(path.join(generalMidiDirectory, "n64_gm.json"), midiOptions);

@@ -11,14 +11,42 @@
 
 #include <stdint.h>
 
-#define N64_LIBULTRA_MAX_ACTIVE_SOUND_COUNT 8
-
 typedef struct {
     uint32_t ctrl_file_address;
     uint32_t ctrl_file_size;
     uint32_t tbl_file_address;
     uint32_t song_count;
+    /** bank control data read from ROM, allocated with the default allocator */
+    ALBankFile* bank_file;
+    ALBank* bank;
 } fw64SoundBank;
+
+typedef enum {
+    FW64_N64_SOUND_SLOT_FREE,
+    /** play has been requested, but the audio thread has not started the sound yet */
+    FW64_N64_SOUND_SLOT_STARTING,
+    FW64_N64_SOUND_SLOT_PLAYING
+} fw64N64SoundSlotState;
+
+typedef enum {
+    FW64_N64_MUSIC_STOPPED,
+    /** a track has been requested, waiting for the sequence player to stop before loading it */
+    FW64_N64_MUSIC_PENDING,
+    /** play has been requested, but the audio thread has not started the sequence yet */
+    FW64_N64_MUSIC_STARTING,
+    FW64_N64_MUSIC_PLAYING
+} fw64N64MusicState;
+
+/** Tracks a sound allocated in the sound player.  Slots are indexed by the ALSndId of the sound. */
+typedef struct {
+    fw64N64SoundSlotState state;
+    /** incremented each time the slot is freed so that handles to previous sounds can be detected */
+    uint32_t generation;
+    /** value of nuAuFrameCounter when the sound was played */
+    uint32_t start_frame;
+    /** stop_sound was called, the sound will be stopped as soon as it is playing */
+    int stop_requested;
+} fw64N64SoundSlot;
 
 typedef struct {
     uint32_t track_count;
@@ -26,19 +54,29 @@ typedef struct {
     uint32_t ctrl_file_address;
     uint32_t ctrl_file_size;
     uint32_t tbl_file_address;
+    /** instrument bank control data and sequence bank header read from ROM, allocated with the default allocator */
+    ALBankFile* bank_file;
+    ALSeqFile* seq_file;
 } fw64MusicBank;
 
 struct fw64Audio {
     float music_volume;
 
     fw64SoundBank sound_bank;
-    ALSndId active_sound_channels[N64_LIBULTRA_MAX_ACTIVE_SOUND_COUNT];
-    int active_sound_channel_count;
+    fw64N64SoundSlot sound_slots[NU_AU_SND_SOUND_MAX];
 
     fw64MusicBank music_bank;
-    int default_music_tempo;
+    fw64N64MusicState music_state;
+    /** the track which is playing, or will be played once the sequence player has stopped */
+    uint32_t music_track;
+    /** value of nuAuFrameCounter when the last play or stop command was sent to the sequence player */
+    uint32_t music_command_frame;
+    /** tempo of the current track in microseconds per quarter note, before applying the playback speed.  0 if unknown */
+    int32_t music_base_tempo;
+    /** tempo last sent to the sequence player */
+    int32_t music_requested_tempo;
+    uint32_t music_tempo_frame;
     float music_playback_speed;
-    fw64AudioStatus music_status;
 };
 
 void fw64_n64_audio_init(fw64Audio* audio);

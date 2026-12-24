@@ -69,7 +69,7 @@ fw64AudioStatus fw64Audio::getChannelStatus(uint32_t channel_num) {
 
 bool fw64Audio::loadMusicBankAsset(fw64AssetDatabase* asset_database, fw64AssetId asset_id) {
     auto asset_path = asset_database->getAssetPath(asset_id);
-    if (asset_path.empty() || asset_path == sound_bank_path) {
+    if (asset_path.empty() || asset_path == music_bank_path) {
         return false;
     }
 
@@ -107,6 +107,11 @@ void fw64Audio::unloadCurrentMusicTrack() {
 bool fw64Audio::setCurrentMusicTrack(uint32_t track_num) {
     if (track_num >= music_bank_size)
         return false;
+
+    // requesting the track which is already playing does nothing
+    if (current_track_index == track_num && current_music_track && Mix_PlayingMusic()) {
+        return true;
+    }
 
     if (current_track_index != track_num) {
         unloadCurrentMusicTrack();
@@ -147,11 +152,19 @@ int fw64_audio_play_sound(fw64Audio* audio, uint32_t sound_num) {
     return audio->playSound(sound_num);
 }
 
+// -1 is returned when a sound could not be played.  SDL_mixer treats channel -1 as all channels, so it is ignored here.
+
 void fw64_audio_stop_sound(fw64Audio* audio, int handle) {
+    if (handle < 0)
+        return;
+
     audio->stopSound(handle);
 }
 
 fw64AudioStatus fw64_audio_get_sound_status(fw64Audio* audio, int handle) {
+    if (handle < 0)
+        return FW64_AUDIO_STOPPED;
+
     return audio->getChannelStatus(handle);
 }
 
