@@ -47,6 +47,28 @@ function bankContents(kind, bank) {
     return JSON.parse(fs.readFileSync(path.join(referenceDir, kind, bank, `${bank}.json`), "utf8"));
 }
 
+/**
+ * Returns the instrument array of the first bank in a .ctl file, indexed by program.  Each entry is null for an empty
+ * slot or {offset, soundCount}.
+ */
+function ctlInstruments(ctl) {
+    const bankOffset = ctl.readInt32BE(4);
+    const instrumentCount = ctl.readInt16BE(bankOffset);
+    const instruments = [];
+
+    for (let program = 0; program < instrumentCount; program++) {
+        const offset = ctl.readInt32BE(bankOffset + 12 + program * 4);
+        instruments.push(offset === 0 ? null : {offset: offset, soundCount: ctl.readInt16BE(offset + 14)});
+    }
+
+    return instruments;
+}
+
+/** Returns the programs selected by program changes in a type 0 MIDI file, excluding the percussion channel */
+function selectedPrograms(midiFile) {
+    return new Set(midiFile.tracks[0].filter(event => event.isChannelEvent && event.isProgramChange && event.channel !== 9).map(event => event.data[0]));
+}
+
 module.exports = {
     referenceDir: referenceDir,
     assetDir: assetDir,
@@ -54,5 +76,7 @@ module.exports = {
     sha256: sha256,
     referenceFile: referenceFile,
     referenceSha256: referenceSha256,
-    bankContents: bankContents
+    bankContents: bankContents,
+    ctlInstruments: ctlInstruments,
+    selectedPrograms: selectedPrograms
 };

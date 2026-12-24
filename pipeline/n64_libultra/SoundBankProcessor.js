@@ -1,5 +1,6 @@
 const AudioBankBuilder = require("./AudioBankBuilder");
 const AudioHeader = require("../AudioHeader");
+const N64Defs = require("./N64Defs");
 const SoundBank = require("./SoundBank");
 
 const tmp = require("tmp");
@@ -26,6 +27,10 @@ class N64LibUltraSoundBankProcessor {
 
         try {
             console.log(`Creating sound bank: ${name} from ${sourceDir}`);
+            if (Object.hasOwn(soundBank, "sampleRate")) {
+                console.warn(`Sound bank ${name} warning: sampleRate is no longer supported and is ignored, sounds are encoded at the audio output rate (${N64Defs.AudioOutputRate} Hz)`);
+            }
+
             const result = await AudioBankBuilder.buildSoundBank(sourceDir, name, tempDir.name);
 
             const soundBankPath = path.join(this._environment.outputDirectory, name + ".soundbank");

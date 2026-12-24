@@ -5,7 +5,7 @@ This document records how we decided to retire the
 Docker image) and fold its work into the n64_libultra pipeline. It covers what we investigated, what we
 found, and what we decided along the way. It is updated at the end of each phase.
 
-Status: **Phase 0 complete. Phase 1: step 1.1 (Dockerfile and tool check) complete; step 1.2a (`Json2Ins` port, byte-identical `.ins` output) complete; step 1.2b (`BankCompiler`, byte-identical `.ctl`/`.tbl` output) complete; step 1.2c (`MidiType0` and `SequenceBank`, byte-identical output) complete; step 1.2d (processors use the in-pipeline tools; `docker run matthewcpp/framework64-audio` removed) complete. Step 1.3 (the n64_libultra pipeline runs in its container; `RunInDocker` plugin fixes) complete.**
+Status: **Phase 0 complete. Phase 1: step 1.1 (Dockerfile and tool check) complete; step 1.2a (`Json2Ins` port, byte-identical `.ins` output) complete; step 1.2b (`BankCompiler`, byte-identical `.ctl`/`.tbl` output) complete; step 1.2c (`MidiType0` and `SequenceBank`, byte-identical output) complete; step 1.2d (processors use the in-pipeline tools; `docker run matthewcpp/framework64-audio` removed) complete. Step 1.3 (the n64_libultra pipeline runs in its container; `RunInDocker` plugin fixes) complete. **Intended changes:** 1 (sorted file listings on all platforms) 2 (per-bank sound bank sample rate), 3 (channel 10 program changes), 4 (no NULL instrument slots) and 5 (fixed 32 kHz output rate; replaces the per-bank sample rate from change 2) complete.**
 
 ## Background: the original architecture
 
@@ -133,7 +133,7 @@ so every difference could be traced to one tool. Results:
    ascending order, kept their order.
 
 The `.ctl` object layout also differs from `ic.exe`, so IRIX `ic` output can never be byte-identical to the
-reference. **Correction:** the SFX sample-rate bug *does* affect the examples. `teleport.ogg` (in `bomb_omb_sounds`) is mono at **32 kHz**, while the bank is declared as 44100 Hz, so it plays about 1.38× too fast. The other ten example sounds are 44.1 kHz stereo.
+reference. **Superseded:** see *How playback pitch is determined* below. The bank's `sampleRate` field turned out to have no effect; what matters is each sample's rate relative to the 32 kHz output rate.
 
 ### `ic.exe` bank layout (reproduced by `BankCompiler.js`)
 Worked out from the reference `.ctl` files and libultra's `libaudio.h` structs. All values are big-endian.
@@ -178,8 +178,8 @@ Worked out by comparing the example MIDIs with the reference outputs. All 8 file
 | `snd2aiff` | Replace with **plain ffmpeg** (`-ac 1 -c:a pcm_s16be -f aiff`). An experiment showed ffmpeg can't reproduce `snd2aiff` exactly. `snd2aiff` used libsndfile, which decodes with libvorbis and converts with `lrint(x * 32767)` and no clipping. ffmpeg's samples differ by at most 1 LSB, and it trims 2 of the 11 example files by 128 samples (it honours the Vorbis end trim). Emulating libsndfile's conversion in JS only reduced the differences to 1–52 samples per file, because the decoders differ, so we chose standard ffmpeg behaviour (with clipping). Sound banks are therefore verified in two parts: the reference `.aiff` files fed through the rest of the chain must give byte-identical banks, and ffmpeg's PCM must be within 1 LSB and 128 samples of the reference. |
 | `json2ins` | Port to JS in `pipeline/n64_libultra`. The channel-10 fix goes into the port. |
 | GM bank (`n64_gm`, 8.9 MB) | Keep it out of git. Host a tarball on Google Drive (could move to S3 later); the Dockerfile downloads it via a URL `ARG` and checks a SHA-256. |
-| SFX sample rate | An optional `sampleRate` per entry in the manifest's `soundBanks`, default **22050**. The pipeline resamples to it. |
-| File order | Sort explicitly on **all** platforms. Changing existing track and sound indices is acceptable. |
+| SFX sample rate | ~~Optional per-bank `sampleRate`, default 22050~~ (intended change 2). Superseded by intended change 5: SFX are always encoded at the fixed **32000 Hz** output rate. |
+| File order | Sort explicitly on **all** platforms (`Util.sortedDirectoryListing`, comparing by character code, not locale). Changing existing track and sound indices is acceptable. The legacy container's order was already sorted for every example bank, so this changed no example output. The image atlas frame listings (`frameDir`) are still unsorted; that's outside this work. |
 | Verification | Port first and match the Hub image's outputs byte for byte. Then make each intended change its own commit with regenerated reference files. If `ic` output can't match byte for byte, compare parsed `.ctl`/`.sbk` dumps instead. |
 | Tests | `node:test` in `pipeline/tests`, with reference outputs there too. |
 | Order of work | Pipeline first; runtime fixes once the samples work. |
@@ -189,6 +189,86 @@ GM bank tarball:
 - URL: `https://drive.google.com/uc?export=download&id=1QGQpquTUF-mGVRDu_uoso3srHg0JJyMy`
 - SHA-256: `842d82e6e50c95962c1936bfbf2ccaf39f6d8ed72632efd046d6d470ded0f297`
 - Contents: `n64_gm/{n64_gm.json, n64_gm.ins, sounds/*.aifc}` (410 samples)
+
+### libnaudio compact sequence player (source in the image under `/usr/src/PR/libsrc/libnaudio`)
+framework64 links `nualsgi_n` and `n_audio`. Reading `n_csplayer.c` and `n_seqplayer.c`:
+- When the bank is set, every channel is given the **first non-NULL instrument** in the bank, and channel 10 is given
+  `bank->percussion` (the `percussionDefault` drum kit).
+- A **program change is honoured on every channel, including channel 10**: the channel switches to
+  `bank->instArray[program]`. So a program change on channel 10 really does play the drum part with a melodic instrument.
+- Program changes with `program >= instCount` are ignored. **A program change to a NULL slot (`program < instCount`)
+  calls `__n_setInstChanState(NULL)`, which dereferences NULL.** `json2ins` only keeps instruments that play notes, so a
+  program change on a channel with no notes leaves a NULL slot. `erudnext 7` and `qeynos6` do this at tick 0, and they
+  sound "weird" on an emulator and on hardware, although they don't lock up. `alBnkfNew` isn't part of `libnaudio`, so
+  exactly how NULL offsets are patched at load time hasn't been checked.
+- Notes with no matching keymap are skipped (`__n_lookupSoundQuick` returns 0).
+
+### How playback pitch is determined (NuSystem `nualsgi` and libnaudio)
+This **corrects an earlier wrong assumption** in this document, that the bank's `sampleRate` set the playback rate.
+- `ALBank.sampleRate` is **not read anywhere** in libnaudio or NuSystem.
+- A voice plays at **output rate × pitch**. NuSystem's output rate is **32000 Hz** (`nuAuSynConfig.outputRate`, default
+  `NU_AU_OUTPUT_RATE`, "reset by the program"). The resampler clamps pitch at `MAX_RATIO` (about 2×).
+- **Sound effects:** `nuAuSndPlayerPlay` never sets a pitch, and `n_sndpallocate` initialises it to **1.0**. So a sound
+  effect plays at its correct speed only if it's stored at the output rate (32 kHz). Legacy banks (44.1 kHz sources)
+  played 0.725× slow and low; `teleport` (32 kHz) was the only correct one. With the 22050 Hz default from intended
+  change 2, SFX play about 1.45× fast and high, unless the runtime sets pitch to `sampleRate / outputRate`.
+- **Music:** pitch is `2^((key - keyBase) * 100 + detune cents)`. The General MIDI bank's keymaps compensate for each
+  sample's recording rate relative to a **44.1 kHz** output (for example `Goblins_C5.22k` has `keyBase` 84, one octave
+  above C5). So at 32 kHz **all music plays about 5.5 semitones flat**. This was confirmed by A/B listening against GarageBand.
+- `erudnext 7` sounds bad mainly because of its content, not the pipeline. Program 101 is `Goblins`, a single 22 kHz
+  effects sample, while GarageBand plays a "Wave Space" pad. The harp is a single 16 kHz sample stretched about four
+  octaves down (notes 46–82 against `keyBase` 93).
+
+### Channel 10 program changes (intended change 3)
+In General MIDI, a program change on channel 10 selects a **drum kit**, and the N64 General MIDI bank has a single kit.
+`MidiType0` therefore removes channel-10 program changes from the sequence, and `Json2Ins` ignores them, so percussion
+always plays the kit and the kit's sounds are included in the bank. Both take a `keepPercussionProgramChanges` option
+that restores the legacy behaviour; the legacy reference comparisons use it. Affected examples: `freportn 5` (program 51,
+whose 652 drum notes previously played as `Synth2Strg`, and whose bank had no kit), `gfaydark` (48) and `bomb_omb` (0).
+
+### NULL instrument slots (intended change 4)
+`Json2Ins` now includes the instrument for **every program a song selects**, even on channels that never play a note.
+Such instruments are written with no sounds, which is about 20 bytes of `.ctl` and no sample data. So no program change
+can select a NULL slot, and the channel gets the instrument's real pan, volume, priority and bend range. The option
+`includeAllSelectedInstruments: false` restores the legacy behaviour for the reference comparisons.
+Example impact: `musicbank1` gains 3 empty instruments (+104 bytes of `.ctl`), `musicbank2` gains 7 (+144 bytes), and
+`bomb_omb_music` is unchanged. Programs that aren't in the General MIDI bank at all now fail the build, because they
+would select a NULL slot at runtime.
+
+## Audio output rate (intended change 5)
+The synthesizer output rate is **fixed at 32000 Hz**: NuSystem's default (`NU_AU_OUTPUT_RATE`, used by `nuAuInit`).
+The pipeline constant `N64Defs.AudioOutputRate` must match it. We decided against a per-game manifest setting: a
+setting would need a link from the pipeline to the C runtime and could get out of sync, while a fixed rate needs no runtime
+change at all. A different rate (22050 to save RSP time, or 44100 for fidelity) can be added later if a game needs it.
+- **Sound effects** are always resampled to the output rate, because the sound player plays them at a pitch of 1.0.
+  This replaces the per-bank `sampleRate` from intended change 2, which was based on the wrong pitch model and made
+  sound effects play about 1.45× fast. A manifest that still sets `soundBanks[].sampleRate` gets a warning and the
+  field is ignored. Measured cost: SFX use 32/44.1 = 73% of the ROM they used at 44.1 kHz.
+- **Music:** `Json2Ins` retunes every keymap from the bank's design rate (its `sampleRate`, 44100 for the N64 General
+  MIDI bank) to the output rate. For 44100 → 32000 that's +555 cents, written as `keyBase − 6, detune − 45` (detune stays
+  within ±50). The compiled bank's `sampleRate` is set to the output rate. This fixes music playing about 5.5 semitones flat.
+- **Pitch limit:** the synthesizer clamps pitch at about 2× (`MAX_RATIO`). After retuning, the top ~6 keys of 110 of the
+  294 General MIDI keymaps (11% of mapped keys) exceed it, and 662 keys already exceeded it as Nintendo designed the bank.
+  Clamped notes play flat, which is no worse than before the retune. The pipeline warns when a song actually plays such a
+  note. None of the example songs do.
+- The legacy reference comparisons use an output rate of 44100, which reproduces the old banks exactly (no resampling
+  and no retuning).
+
+## Future phase: custom instrument banks from SoundFonts
+Noted at the user's request, not yet planned in detail. The N64 General MIDI bank's single-sample instruments (for
+example the harp stretched about four octaves) and its sound choices (program 101 is a goblin effect) limit how
+faithfully songs can sound. A converter from **SoundFont (`.sf2`)** to the existing JSON bank description would reuse
+`Json2Ins`, `BankCompiler` and the encoders. With it, keymaps would be computed from each sample's root key, fine tune
+and sample rate for the output rate, so the tuning would always be correct by construction. Topics to work out:
+- mapping SF2 zones to keymaps;
+- approximating SF2 envelopes with libultra's attack/decay/release;
+- what can't be represented (filters, modulators, layered zones);
+- writing AIFF files with loop markers so `vadpcm_enc` emits `VADPCMLOOPS`;
+- the 2× pitch limit and the ±50 cent `detune` range;
+- ROM budgets and SoundFont licences (GM SoundFonts are 30–150 MB).
+
+The same AIFF loop writing would allow exact resampling of the General MIDI samples whose keymaps exceed the pitch
+limit at 32 kHz.
 
 ## Plan
 

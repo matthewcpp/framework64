@@ -27,9 +27,22 @@ function songNames(bank) {
 for (const [bank, sourceDir] of Object.entries(musicBankSources)) {
     for (const song of songNames(bank)) {
         test(`${bank}/${song} type 0 conversion matches reference`, () => {
-            const converted = MidiType0.convert(MidiFile.load(path.join(assetDir, sourceDir, `${song}.mid`)));
+            // MIDICVT kept program changes on the percussion channel
+            const converted = MidiType0.convert(MidiFile.load(path.join(assetDir, sourceDir, `${song}.mid`)), {keepPercussionProgramChanges: true});
             const reference = fs.readFileSync(path.join(referenceDir, "music", bank, "job", `${song}.mid`));
             assert.ok(converted.equals(reference), `${converted.length} bytes, reference ${reference.length} bytes`);
+        });
+
+        test(`${bank}/${song} type 0 conversion removes only percussion program changes`, () => {
+            const source = MidiFile.load(path.join(assetDir, sourceDir, `${song}.mid`));
+            const kept = MidiFile.parse(MidiType0.convert(source, {keepPercussionProgramChanges: true})).tracks[0];
+            const removed = MidiFile.parse(MidiType0.convert(source)).tracks[0];
+
+            const isPercussionProgramChange = event => event.isChannelEvent && event.isProgramChange && event.channel === 9;
+            const describe = events => events.map(event => [event.tick, event.status, event.metaType, Buffer.from(event.data).toString("hex")]);
+
+            assert.ok(!removed.some(isPercussionProgramChange));
+            assert.deepStrictEqual(describe(removed), describe(kept.filter(event => !isPercussionProgramChange(event))));
         });
     }
 

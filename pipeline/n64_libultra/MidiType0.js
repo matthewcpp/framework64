@@ -3,6 +3,7 @@ const { MidiFile } = require("./Midi");
 const fs = require("fs");
 
 const TempoMetaType = 0x51;
+const PercussionChannel = 9;
 
 // Order of simultaneous events in the output, matching MIDICVT -o.  Events of equal priority keep their source order.
 const EventPriority = {
@@ -22,16 +23,22 @@ const EventPriority = {
  *   - Note off events are converted to note on events with a velocity of zero.
  *   - Simultaneous events are ordered: tempo, program change, pitch bend, notes, other channel events (-o).
  *
+ * Unlike MIDICVT, program changes on the percussion channel (MIDI channel 10) are removed unless
+ * options.keepPercussionProgramChanges is set.  In General MIDI these select a drum kit, but the libultra sequence
+ * players switch the channel to a melodic instrument.  The N64 General MIDI bank has a single drum kit, which the
+ * players assign to channel 10 when the bank is set.
+ *
  * Note: the reference files used to verify this did not contain channel pressure, polyphonic key pressure or sysex
  * events. Pressure events are ordered with "other" events, and sysex events are removed.
  */
 class MidiType0 {
-    static convertFile(sourcePath, destPath) {
-        fs.writeFileSync(destPath, MidiType0.convert(MidiFile.load(sourcePath)));
+    static convertFile(sourcePath, destPath, options = {}) {
+        fs.writeFileSync(destPath, MidiType0.convert(MidiFile.load(sourcePath), options));
     }
 
     /** Returns a Buffer containing the converted type 0 MIDI file */
-    static convert(midiFile) {
+    static convert(midiFile, options = {}) {
+        const keepPercussionProgramChanges = options.keepPercussionProgramChanges ?? false;
         const events = [];
         let lastTick = 0;
 
@@ -40,7 +47,9 @@ class MidiType0 {
                 lastTick = Math.max(lastTick, event.tick);
 
                 const priority = MidiType0._priority(event);
-                if (priority !== null) {
+                const isPercussionProgramChange = event.isChannelEvent && event.isProgramChange && event.channel === PercussionChannel;
+
+                if (priority !== null && !(isPercussionProgramChange && !keepPercussionProgramChanges)) {
                     events.push({event: event, priority: priority, trackIndex: trackIndex, eventIndex: eventIndex});
                 }
             });

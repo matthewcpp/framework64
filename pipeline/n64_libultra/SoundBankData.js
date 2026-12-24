@@ -5,6 +5,11 @@
  * This is a port of sound_bank_data.js from framework64-audio-container.
  */
 class SoundBankData {
+    /** @param sampleRate sample rate of all sounds in the bank, libultra plays every sound in a bank at this rate */
+    constructor(sampleRate = 44100) {
+        this.data.bank.sampleRate = sampleRate;
+    }
+
     data = {
         envelopes: [
             {
