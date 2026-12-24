@@ -5,7 +5,7 @@ This document records how we decided to retire the
 Docker image) and fold its work into the n64_libultra pipeline. It covers what we investigated, what we
 found, and what we decided along the way. It is updated at the end of each phase.
 
-Status: **Phase 0 (reference outputs) in progress.**
+Status: **Phase 0 (reference outputs) complete. Phase 1 step 1.1 (Dockerfile and tool check) complete.**
 
 ## Background: the original architecture
 
@@ -58,7 +58,7 @@ pulled in as dependencies:
 
 | Tool | Package | Implementation |
 |---|---|---|
-| `/usr/bin/tabledesign`, `/usr/bin/vadpcm_enc`, `/usr/bin/vadpcm_dec` | `vadpcm-tools` 1.0.3 | Native or reimplementation (still to confirm) |
+| `/usr/bin/tabledesign`, `/usr/bin/vadpcm_enc`, `/usr/bin/vadpcm_dec` | `vadpcm-tools` 1.0.3 | Native ELF; usage `tabledesign [-o order -s bits -t thresh -i refine_iter -f frame_size] aifcfile`, `vadpcm_enc [-t -l min_loop_length] -c codebook aifcfile compressedfile` |
 | `/opt/crashsdk/bin/ic` | `vadpcm-tools` 1.0.3 | `sh` wrapper that runs the original IRIX binary via `qemu-irix` |
 | `/opt/crashsdk/bin/midicvt` | `n64-midi-tools` 1.0.1 | Native ELF, usage `[-v] [-s] [-o] <infile> <outfile>` |
 | `/opt/crashsdk/bin/midicomp` | `n64-midi-tools` 1.0.1 | `sh` wrapper around the IRIX binary via `qemu-irix` |
@@ -108,6 +108,33 @@ Runtime (`src/framework64/n64_libultra/audio.c`), to be fixed after the pipeline
 - `fw64_audio_stop_sound` doesn't validate its handle.
 - The music status and tempo bookkeeping need review against the start/stop and tempo symptoms.
 
+### Tool-by-tool comparison against the legacy outputs (step 1.1)
+`scripts/n64_libultra/check_audio.sh` re-ran each tool in the n64_libultra image on the reference intermediate files,
+so every difference could be traced to one tool. Results:
+
+| Tool | Result |
+|---|---|
+| `tabledesign` (native) | Identical apart from line endings; `tabledesign.exe` wrote CRLF. |
+| `vadpcm_enc` (native) | `SSND` audio data and `VADPCMCODES` codebook byte-identical. Only the `INST` chunk differs: `ADPCMENC.EXE` filled it with **uninitialized memory** (the same nonsense values in every file, e.g. `lowNote` 50, `highNote` 0), while `vadpcm_enc` writes zeros. |
+| `midicomp` (IRIX via `qemu-irix`) | Byte-identical on all 8 songs. |
+| `ic` (IRIX via `qemu-irix`) | `.tbl` byte-identical. `.ctl` has two serious quirks, described below. |
+| `midicvt` (native) | Same events, apart from the order of some events on the same tick, but **every `MTrk` length is 8 bytes short**, so readers lose the last events and the end-of-track marker. |
+| `sbc` (Python) | Doesn't 8-byte align or pad the sequences; `SBC.EXE` did (offsets 32/2536/5536 versus 28/2528/5528, odd lengths). Risky for N64 DMA. |
+
+`ic` quirks, confirmed by a follow-up experiment that compared `.ctl` contents rather than offsets:
+1. **Keymaps get overridden by the sample's `INST` chunk** whenever `keymap = ...` comes before `use (...)` in a sound block.
+   `json2ins` writes keys alphabetically, so `keymap` always comes first. All 294 GM samples carry generic `INST`
+   values (mostly `velocity 1-127, keys 36-96, base 60`), so every multi-sample instrument collapsed onto one range.
+   That gave wrong pitches, and `musicbank1` failed with `keymaps __objID_82 and __objID_130 overlap`. With
+   `use` first, all three music banks matched the reference exactly. With the original order and the new zero-`INST`
+   samples, every SFX keymap came out as zeros.
+2. **Sounds that share a keymap come out reversed.** In the SFX banks, `soundArray` came out reversed, so
+   `nuAuSndPlayerPlay(n)` would play the wrong sound. The music instruments, whose keymaps are distinct and in
+   ascending order, kept their order.
+
+The `.ctl` object layout also differs from `ic.exe`, so IRIX `ic` output can never be byte-identical to the
+reference. Side note: all the example `.ogg` files are 44.1 kHz, so the SFX sample-rate bug doesn't show up in them.
+
 ## Decisions
 
 | Topic | Decision |
@@ -115,7 +142,9 @@ Runtime (`src/framework64/n64_libultra/audio.c`), to be fixed after the pipeline
 | Container repo | Retire it fully; framework64 stops depending on it. |
 | Wine | Not used at all. With the tools above in the image, no step needs it. |
 | `tabledesign` / `vadpcm_enc` | Use the versions from `vadpcm-tools`. (Building decomp reimplementations was the earlier plan, and is no longer needed.) |
-| `ic` / `midicomp` / `midicvt` / `sbc` | Use the versions from the image. Call `qemu-irix` directly for the IRIX tools. |
+| `midicomp` | Use the IRIX binary from `n64-midi-tools`, calling `qemu-irix` directly with an argument array. |
+| `ic` | **Replace with a JS `.ctl`/`.tbl` writer** (decided after the step 1.1 comparison). It targets byte-identical output against the `ic.exe` reference, and still writes `.ins` as a debug file. |
+| `midicvt` / `sbc` | **Replace with JS** matching `MIDICVT.EXE` and `SBC.EXE` (decided after the step 1.1 comparison). |
 | `snd2aiff` | Replace with ffmpeg (already in the image). |
 | `json2ins` | Port to JS in `pipeline/n64_libultra`. The channel-10 fix goes into the port. |
 | GM bank (`n64_gm`, 8.9 MB) | Keep it out of git. Host a tarball on Google Drive (could move to S3 later); the Dockerfile downloads it via a URL `ARG` and checks a SHA-256. |
@@ -136,8 +165,10 @@ GM bank tarball:
 - **Phase 0 – Reference outputs:** `pipeline/tests/n64_libultra/generate_reference.sh` runs the Hub image on the
   example banks and stores the final and intermediate outputs, plus the image digest.
 - **Phase 1 – Port:**
-  1. Dockerfile: list the tool packages explicitly, add the GM bank download, add tool checks.
-  2. Port the audio steps into `pipeline/n64_libultra` (`AudioTools.js`, `Json2Ins.js`, `SoundBankData.js`).
+  1. Dockerfile: list the tool packages explicitly, add the GM bank download, add tool checks. *(done)*
+  2. Port the audio steps into `pipeline/n64_libultra`: `AudioTools.js` (ffmpeg, `tabledesign`, `vadpcm_enc`,
+     `midicomp`), `Json2Ins.js`, `SoundBankData.js`, plus JS replacements for `ic` (`.ctl`/`.tbl` writer),
+     `midicvt` (type 1 to type 0) and `sbc`.
   3. Run the n64_libultra pipeline in its container (`RunInDocker.js`, `Pipeline.js`).
   4. Tests, a `.ctl`/`.sbk` dump tool, and `scripts/n64_libultra/check_audio.sh`.
 - **Intended changes (separate commits):** sorted file listing on all platforms, per-bank sample rate, the
@@ -145,6 +176,4 @@ GM bank tarball:
 - **Phase 3 – Runtime fixes** in `audio.c`.
 
 ## Open items
-- Confirm whether `tabledesign`/`vadpcm_enc` are native, and check their flags (in step 1.1).
-- Check the `ic` option syntax (`-o` vs `-O`) and its output against `ic.exe`.
 - Check how libultra's compact sequence player handles a program change on channel 10.
