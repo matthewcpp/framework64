@@ -5,7 +5,7 @@ This document records how we decided to retire the
 Docker image) and fold its work into the n64_libultra pipeline. It covers what we investigated, what we
 found, and what we decided along the way. It is updated at the end of each phase.
 
-Status: **Phase 0 complete. Phase 1: step 1.1 (Dockerfile and tool check) complete; step 1.2a (`Json2Ins` port, byte-identical `.ins` output) complete; step 1.2b (`BankCompiler`, byte-identical `.ctl`/`.tbl` output) complete; step 1.2c (`MidiType0` and `SequenceBank`, byte-identical output) complete; step 1.2d (processors use the in-pipeline tools; `docker run matthewcpp/framework64-audio` removed) complete. Step 1.3 (the n64_libultra pipeline runs in its container; `RunInDocker` plugin fixes) complete.**
+Status: **Phase 0 complete. Phase 1: step 1.1 (Dockerfile and tool check) complete; step 1.2a (`Json2Ins` port, byte-identical `.ins` output) complete; step 1.2b (`BankCompiler`, byte-identical `.ctl`/`.tbl` output) complete; step 1.2c (`MidiType0` and `SequenceBank`, byte-identical output) complete; step 1.2d (processors use the in-pipeline tools; `docker run matthewcpp/framework64-audio` removed) complete. Step 1.3 (the n64_libultra pipeline runs in its container; `RunInDocker` plugin fixes) complete. **Intended changes:** 1 (sorted file listings on all platforms) complete.**
 
 ## Background: the original architecture
 
@@ -179,7 +179,7 @@ Worked out by comparing the example MIDIs with the reference outputs. All 8 file
 | `json2ins` | Port to JS in `pipeline/n64_libultra`. The channel-10 fix goes into the port. |
 | GM bank (`n64_gm`, 8.9 MB) | Keep it out of git. Host a tarball on Google Drive (could move to S3 later); the Dockerfile downloads it via a URL `ARG` and checks a SHA-256. |
 | SFX sample rate | An optional `sampleRate` per entry in the manifest's `soundBanks`, default **22050**. The pipeline resamples to it. |
-| File order | Sort explicitly on **all** platforms. Changing existing track and sound indices is acceptable. |
+| File order | Sort explicitly on **all** platforms (`Util.sortedDirectoryListing`, comparing by character code, not locale). Changing existing track and sound indices is acceptable. The legacy container's order was already sorted for every example bank, so this changed no example output. The image atlas frame listings (`frameDir`) are still unsorted; that's outside this work. |
 | Verification | Port first and match the Hub image's outputs byte for byte. Then make each intended change its own commit with regenerated reference files. If `ic` output can't match byte for byte, compare parsed `.ctl`/`.sbk` dumps instead. |
 | Tests | `node:test` in `pipeline/tests`, with reference outputs there too. |
 | Order of work | Pipeline first; runtime fixes once the samples work. |

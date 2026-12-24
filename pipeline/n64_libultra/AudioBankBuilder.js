@@ -4,6 +4,7 @@ const Json2Ins = require("./Json2Ins");
 const MidiType0 = require("./MidiType0");
 const SequenceBank = require("./SequenceBank");
 const SoundBankData = require("./SoundBankData");
+const Util = require("../Util");
 
 const fs = require("fs");
 const path = require("path");
@@ -23,7 +24,7 @@ async function buildSoundBank(sourceDirectory, name, workDirectory, options = {}
     const soundBankData = new SoundBankData();
     const sounds = [];
 
-    for (const file of fs.readdirSync(sourceDirectory)) {
+    for (const file of Util.sortedDirectoryListing(sourceDirectory)) {
         const extension = path.extname(file).toLowerCase();
 
         if (!SupportedSoundFileTypes.has(extension)) {
@@ -68,7 +69,7 @@ async function buildMusicBank(sourceDirectory, name, workDirectory, generalMidiD
     const compressedPaths = [];
 
     // currently only files with the .mid extension are processed
-    for (const file of fs.readdirSync(sourceDirectory)) {
+    for (const file of Util.sortedDirectoryListing(sourceDirectory)) {
         if (path.extname(file) !== ".mid") {
             continue;
         }

@@ -21,7 +21,7 @@ class DesktopSoundBankProcessor {
 
         fs.mkdirSync(destDir);
 
-        const files = fs.readdirSync(sourceDir);
+        const files = Util.sortedDirectoryListing(sourceDir);
         const soundBankFiles = [];
         for (let i = 0; i < files.length; i++) {
             const fileName = files[i];

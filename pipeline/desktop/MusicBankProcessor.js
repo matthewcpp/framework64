@@ -24,7 +24,7 @@ class DesktopMusicBankProcessor {
 
         fs.mkdirSync(destDir);
 
-        const files = fs.readdirSync(sourceDir);
+        const files = Util.sortedDirectoryListing(sourceDir);
         const musicBankFiles = [];
         for (let i = 0; i < files.length; i++) {
             const file = files[i];

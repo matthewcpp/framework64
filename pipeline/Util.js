@@ -1,3 +1,4 @@
+const fs = require("fs");
 const path = require("path");
 
 //https://graphics.stanford.edu/~seander/bithacks.html#RoundUpPowerOf2
@@ -34,10 +35,19 @@ function assetIncludeDirectory(outputDirectory) {
     return path.join(outputDirectory, "include", "assets");
 }
 
+/**
+ * Returns the names of the entries in a directory, sorted so that the order is the same on every platform and
+ * filesystem.  Names are compared by character code (not locale), e.g. "misc_menu.ogg" sorts before "misc_menu_2.ogg".
+ */
+function sortedDirectoryListing(directory) {
+    return fs.readdirSync(directory).sort();
+}
+
 module.exports = {
     nextPowerOf2: nextPowerOf2,
     isPowerOf2: isPowerOf2,
     safeDefineName: safeDefineName,
     mat4IdentityBuffer: mat4IdentityBuffer,
-    assetIncludeDirectory: assetIncludeDirectory
+    assetIncludeDirectory: assetIncludeDirectory,
+    sortedDirectoryListing: sortedDirectoryListing
 }
