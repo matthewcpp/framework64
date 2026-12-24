@@ -5,7 +5,7 @@ This document records how we decided to retire the
 Docker image) and fold its work into the n64_libultra pipeline. It covers what we investigated, what we
 found, and what we decided along the way. It is updated at the end of each phase.
 
-Status: **Phase 0 complete. Phase 1: step 1.1 (Dockerfile and tool check) complete; step 1.2a (`Json2Ins` port, byte-identical `.ins` output) complete.**
+Status: **Phase 0 complete. Phase 1: step 1.1 (Dockerfile and tool check) complete; step 1.2a (`Json2Ins` port, byte-identical `.ins` output) complete; step 1.2b (`BankCompiler`, byte-identical `.ctl`/`.tbl` output) complete.**
 
 ## Background: the original architecture
 
@@ -134,6 +134,20 @@ so every difference could be traced to one tool. Results:
 
 The `.ctl` object layout also differs from `ic.exe`, so IRIX `ic` output can never be byte-identical to the
 reference. Side note: all the example `.ogg` files are 44.1 kHz, so the SFX sample-rate bug doesn't show up in them.
+
+### `ic.exe` bank layout (reproduced by `BankCompiler.js`)
+Worked out from the reference `.ctl` files and libultra's `libaudio.h` structs. All values are big-endian.
+- `ALBankFile` header (`B1` revision, bank count, bank offsets), then the objects **in the order they are defined in the `.ins`**.
+- Every object starts on an 8-byte boundary, and padding bytes are zero. The file is padded to 8 bytes at the end.
+- Envelopes and keymaps are written where they are defined.
+- A sound is written as `[ALADPCMBook][ALADPCMloop, if the sample has a loop][ALWaveTable][ALSound]`.
+  - The book and loop come from the AIFC `VADPCMCODES` and `VADPCMLOOPS` application chunks.
+  - Only the first loop is used. The `.ins` `loopCount` overrides the loop's count, and 0 means forever.
+- Sounds that `use` the same sample file share one wavetable, book and loop, and the sample is stored in `.tbl` once.
+- An instrument is written after its sounds. A bank comes last, with `instCount` = highest program + 1; unused programs are NULL.
+- `.tbl` is the concatenated `SSND` VADPCM data, each sample padded to 8 bytes.
+- Defaults for omitted properties follow the PC `ic` manual. Note that keymap `velocityMin` defaults to **1**.
+  The SGI bank spells the tremolo properties `tremelo*`; both spellings are accepted.
 
 ## Decisions
 
