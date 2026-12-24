@@ -5,7 +5,7 @@ This document records how we decided to retire the
 Docker image) and fold its work into the n64_libultra pipeline. It covers what we investigated, what we
 found, and what we decided along the way. It is updated at the end of each phase.
 
-Status: **Phase 0 complete. Phase 1: step 1.1 (Dockerfile and tool check) complete; step 1.2a (`Json2Ins` port, byte-identical `.ins` output) complete; step 1.2b (`BankCompiler`, byte-identical `.ctl`/`.tbl` output) complete; step 1.2c (`MidiType0` and `SequenceBank`, byte-identical output) complete; step 1.2d (processors use the in-pipeline tools; `docker run matthewcpp/framework64-audio` removed) complete. Step 1.3 (the n64_libultra pipeline runs in its container; `RunInDocker` plugin fixes) complete. **Intended changes:** 1 (sorted file listings on all platforms) complete.**
+Status: **Phase 0 complete. Phase 1: step 1.1 (Dockerfile and tool check) complete; step 1.2a (`Json2Ins` port, byte-identical `.ins` output) complete; step 1.2b (`BankCompiler`, byte-identical `.ctl`/`.tbl` output) complete; step 1.2c (`MidiType0` and `SequenceBank`, byte-identical output) complete; step 1.2d (processors use the in-pipeline tools; `docker run matthewcpp/framework64-audio` removed) complete. Step 1.3 (the n64_libultra pipeline runs in its container; `RunInDocker` plugin fixes) complete. **Intended changes:** 1 (sorted file listings on all platforms) and 2 (per-bank sound bank sample rate) complete.**
 
 ## Background: the original architecture
 
@@ -189,6 +189,22 @@ GM bank tarball:
 - URL: `https://drive.google.com/uc?export=download&id=1QGQpquTUF-mGVRDu_uoso3srHg0JJyMy`
 - SHA-256: `842d82e6e50c95962c1936bfbf2ccaf39f6d8ed72632efd046d6d470ded0f297`
 - Contents: `n64_gm/{n64_gm.json, n64_gm.ins, sounds/*.aifc}` (410 samples)
+
+## Asset manifest: sound bank sample rate
+`soundBanks` entries take an optional `sampleRate` (n64_libultra only; desktop and web copy the source files unchanged):
+
+```json
+"soundBanks": [
+    { "name": "soundbank1", "dir": "sound_effects/bank1", "sampleRate": 32000 }
+]
+```
+
+- Every sound in the bank is resampled to this rate by ffmpeg, and the bank's `ALBank.sampleRate` is set to match.
+  libultra plays every sound in a bank at the bank's rate, so sources with different rates can share one bank.
+- Defaults to **22050** (`AudioBankBuilder.DefaultSoundBankSampleRate`). That halves ROM use compared with 44.1 kHz,
+  at the cost of high frequencies. Use a higher rate for banks where that matters.
+- Must be a positive integer, otherwise the build fails.
+- This fixes the SFX pitch bug: previously every bank was declared as 44100 Hz while keeping each file's own rate.
 
 ## Plan
 

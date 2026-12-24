@@ -11,17 +11,28 @@ const path = require("path");
 
 const SupportedSoundFileTypes = new Set([".ogg", ".wav", ".aiff", ".flac"]);
 
+/** Sample rate used for sound banks which do not specify one */
+const DefaultSoundBankSampleRate = 22050;
+
 /**
  * Builds a sound effect bank from all supported audio files in a directory.
- * Each file is converted to a mono AIFF, VADPCM compressed and compiled into a single instrument bank.
+ * Each file is converted to a mono AIFF at the bank's sample rate, VADPCM compressed and compiled into a single
+ * instrument bank.  libultra plays every sound in a bank at the bank's sample rate, so all sounds are resampled to it.
  * Intermediate files are written to workDirectory.
  *
  * Returns {ctlPath, tblPath, sounds} where sounds is the list of sound names, in sound number order.
- * options.convertToAiff(sourcePath, aiffPath) may be supplied to replace the default ffmpeg conversion.
+ * options.sampleRate sets the sample rate of the bank, defaults to DefaultSoundBankSampleRate.
+ * options.convertToAiff(sourcePath, aiffPath, sampleRate) may be supplied to replace the default ffmpeg conversion.
  */
 async function buildSoundBank(sourceDirectory, name, workDirectory, options = {}) {
+    const sampleRate = options.sampleRate ?? DefaultSoundBankSampleRate;
     const convertToAiff = options.convertToAiff ?? AudioTools.convertToAiff;
-    const soundBankData = new SoundBankData();
+
+    if (!Number.isInteger(sampleRate) || sampleRate <= 0) {
+        throw new Error(`Sound bank ${name}: sampleRate must be a positive integer, found: ${sampleRate}`);
+    }
+
+    const soundBankData = new SoundBankData(sampleRate);
     const sounds = [];
 
     for (const file of Util.sortedDirectoryListing(sourceDirectory)) {
@@ -36,7 +47,7 @@ async function buildSoundBank(sourceDirectory, name, workDirectory, options = {}
         const tablePath = path.join(workDirectory, `${soundName}.table`);
         const aifcPath = path.join(workDirectory, `${soundName}.aifc`);
 
-        await convertToAiff(path.join(sourceDirectory, file), aiffPath);
+        await convertToAiff(path.join(sourceDirectory, file), aiffPath, sampleRate);
         await AudioTools.tableDesign(aiffPath, tablePath);
         await AudioTools.vadpcmEncode(tablePath, aiffPath, aifcPath);
 
@@ -120,6 +131,7 @@ function generalMidiDirectory() {
 }
 
 module.exports = {
+    DefaultSoundBankSampleRate: DefaultSoundBankSampleRate,
     buildSoundBank: buildSoundBank,
     buildMusicBank: buildMusicBank,
     generalMidiDirectory: generalMidiDirectory

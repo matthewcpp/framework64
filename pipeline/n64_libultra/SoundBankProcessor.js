@@ -26,7 +26,8 @@ class N64LibUltraSoundBankProcessor {
 
         try {
             console.log(`Creating sound bank: ${name} from ${sourceDir}`);
-            const result = await AudioBankBuilder.buildSoundBank(sourceDir, name, tempDir.name);
+            // the sample rate is optional and only used by the n64_libultra platform
+            const result = await AudioBankBuilder.buildSoundBank(sourceDir, name, tempDir.name, {sampleRate: soundBank.sampleRate});
 
             const soundBankPath = path.join(this._environment.outputDirectory, name + ".soundbank");
             SoundBank.writeFile(soundBankPath, result.ctlPath, result.tblPath, result.sounds.length);

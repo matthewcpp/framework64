@@ -4,6 +4,8 @@
 // ffmpeg cannot reproduce the PCM produced by the legacy snd2aiff tool exactly, so sound banks are verified in two parts:
 //   - the reference .aiff files are fed through the rest of the chain, which must produce byte-identical banks
 //   - ffmpeg's PCM must be within 1 LSB and 128 samples of the reference
+// The legacy container always declared sound banks as 44100 Hz and did not resample, the comparisons with the reference
+// outputs are made at those settings.  Resampling to the bank's sample rate is verified separately.
 
 const AudioBankBuilder = require("../../n64_libultra/AudioBankBuilder");
 const AudioTools = require("../../n64_libultra/AudioTools");
@@ -51,6 +53,12 @@ function aiffPcm(filePath) {
     return Array.from({length: pcm.length / 2}, (_, i) => pcm.readInt16BE(i * 2));
 }
 
+function bankSampleRate(ctlPath) {
+    // ALBankFile: s16 revision, s16 bank count, s32 bank offset -> ALBank: s16 instCount, u8 flags, u8 pad, s32 sampleRate
+    const ctl = fs.readFileSync(ctlPath);
+    return ctl.readInt32BE(ctl.readInt32BE(4) + 4);
+}
+
 function aiffInfo(filePath) {
     const comm = aiffChunks(filePath).COMM;
     // the sample rate is an 80 bit extended float, the rates used here are integers so only the exponent and the
@@ -69,6 +77,8 @@ test("SoundBankData matches the reference sound bank description", () => {
         const reference = JSON.parse(fs.readFileSync(path.join(Reference.referenceDir, "sound", bank, "job", `${bank}.json`), "utf8"));
         assert.deepStrictEqual(soundBankData.data, reference, bank);
     }
+
+    assert.strictEqual(new SoundBankData(22050).data.bank.sampleRate, 22050);
 });
 
 for (const [bank, sourceDir] of Object.entries(Reference.bankSources.sound)) {
@@ -84,7 +94,8 @@ for (const [bank, sourceDir] of Object.entries(Reference.bankSources.sound)) {
             fs.copyFileSync(referenceAiff, aiffPath);
         };
 
-        const result = await AudioBankBuilder.buildSoundBank(path.join(Reference.assetDir, sourceDir), bank, workDir, {convertToAiff: convertToAiff});
+        const options = {sampleRate: 44100, convertToAiff: convertToAiff};
+        const result = await AudioBankBuilder.buildSoundBank(path.join(Reference.assetDir, sourceDir), bank, workDir, options);
         assert.deepStrictEqual(result.sounds, Reference.bankContents("sound", bank));
 
         for (const sound of result.sounds) {
@@ -107,11 +118,11 @@ for (const [bank, sourceDir] of Object.entries(Reference.bankSources.sound)) {
 
     test(`sound bank ${bank} ffmpeg conversion is within tolerance of snd2aiff`, {skip: containerSkipReason}, async () => {
         const workDir = workDirectory();
-        const result = await AudioBankBuilder.buildSoundBank(path.join(Reference.assetDir, sourceDir), bank, workDir);
-        assert.deepStrictEqual(result.sounds, Reference.bankContents("sound", bank));
 
-        for (const sound of result.sounds) {
+        for (const sound of Reference.bankContents("sound", bank)) {
+            // snd2aiff kept the sample rate of the source file
             const producedPath = path.join(workDir, `${sound}.aiff`);
+            await AudioTools.convertToAiff(path.join(Reference.assetDir, sourceDir, `${sound}.ogg`), producedPath, null);
             const referencePath = Reference.referenceFile(`${job}/${sound}.aiff`);
             assert.ok(referencePath, `reference ${sound}.aiff is not available, it is stored in _local: rerun generate_reference.sh`);
 
@@ -131,6 +142,45 @@ for (const [bank, sourceDir] of Object.entries(Reference.bankSources.sound)) {
         }
     });
 }
+
+for (const [bank, sourceDir] of Object.entries(Reference.bankSources.sound)) {
+    test(`sound bank ${bank} is resampled to the default sample rate`, {skip: containerSkipReason}, async () => {
+        const workDir = workDirectory();
+        const result = await AudioBankBuilder.buildSoundBank(path.join(Reference.assetDir, sourceDir), bank, workDir);
+        const sampleRate = AudioBankBuilder.DefaultSoundBankSampleRate;
+
+        assert.strictEqual(sampleRate, 22050);
+        assert.strictEqual(bankSampleRate(result.ctlPath), sampleRate);
+
+        for (const sound of result.sounds) {
+            const info = aiffInfo(path.join(workDir, `${sound}.aiff`));
+            assert.deepStrictEqual(info, {channels: 1, sampleSize: 16, sampleRate: sampleRate}, `${sound}.aiff format`);
+
+            // the duration must be preserved: compare against the reference length scaled to the new rate, allowing
+            // for the 128 samples which ffmpeg trims from the end of some files
+            const referencePath = Reference.referenceFile(`sound/${bank}/job/${sound}.aiff`);
+            assert.ok(referencePath, `reference ${sound}.aiff is not available, it is stored in _local: rerun generate_reference.sh`);
+            const ratio = sampleRate / aiffInfo(referencePath).sampleRate;
+            const expected = aiffPcm(referencePath).length * ratio;
+            const produced = aiffPcm(path.join(workDir, `${sound}.aiff`)).length;
+            assert.ok(Math.abs(produced - expected) <= 128 * ratio + 2, `${sound}: ${produced} samples, expected about ${Math.round(expected)}`);
+        }
+    });
+}
+
+test("sound bank sample rate can be set per bank", {skip: containerSkipReason}, async () => {
+    const workDir = workDirectory();
+    const result = await AudioBankBuilder.buildSoundBank(path.join(Reference.assetDir, Reference.bankSources.sound.bomb_omb_sounds), "rate_test", workDir, {sampleRate: 16000});
+
+    assert.strictEqual(bankSampleRate(result.ctlPath), 16000);
+    assert.strictEqual(aiffInfo(path.join(workDir, "teleport.aiff")).sampleRate, 16000);
+});
+
+test("invalid sound bank sample rates are rejected", async () => {
+    for (const sampleRate of [0, -22050, 22050.5, "22050"]) {
+        await assert.rejects(AudioBankBuilder.buildSoundBank(path.join(Reference.assetDir, Reference.bankSources.sound.bomb_omb_sounds), "rate_test", workDirectory(), {sampleRate: sampleRate}), /sampleRate/);
+    }
+});
 
 for (const [bank, sourceDir] of Object.entries(Reference.bankSources.music)) {
     const job = `music/${bank}/job`;
