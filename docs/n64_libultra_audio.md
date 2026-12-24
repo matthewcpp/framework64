@@ -418,7 +418,34 @@ renamed), so two music banks, or an interrupted build, can't leave a half-writte
      pipeline doesn't rewrite links itself.
    - **Cache file names:** a 16-character SHA-256 prefix of the URL, plus the URL's file name when it ends in `.sf2`.
    - **Tests:** `SoundFontSource.test.js`, using a fake `fetch`. Not yet called by `buildMusicBank`; that's step 6.
-3. **SF2 reader:** `Sf2File.js`, plus a synthetic SF2 writer for the tests.
+3. **SF2 reader.** *Status: complete. The unit tests pass on the host, and the real-SoundFont test passes with
+   both GeneralUser GS and FluidR3_GM2-2 (each loads in about 30 ms). The user verified all 15 `Sf2File.test.js`
+   tests in the n64_libultra container with `FW64_TEST_SOUNDFONT` set to GeneralUser GS.*
+   - `Sf2File.load(path)` reads `INFO` and `pdta` into memory. For `sdta/smpl` it records only the offset and length.
+     `readSamples(sample)` reads one sample's 16-bit points from the file into an `Int16Array`. `sm24` is ignored.
+   - It returns `info` (version, name, copyright, comment, engineer), plus:
+     - `presets`: `{name, bank, program, globalZone, zones}`;
+     - `instruments`: `{name, globalZone, zones}`;
+     - `samples`: each header as stored in the file.
+   - A zone is `{generators, keyRange, velRange}`. `generators` is a `Map` from operator to amount: signed, except
+     that `instrument`/`sampleID` are indices and the ranges are `{lo, hi}`. Generators are **not** combined; that's
+     step 4. Modulator chunks are size-checked and ignored.
+   - **Global zones** follow the spec: only the first zone can be global, when it lacks the terminal generator
+     (`instrument` or `sampleID`). Later zones without one are ignored, and so are generators after the terminal
+     generator.
+   - **Errors:**
+     - files that aren't SF2;
+     - SF3 (version 3), and other versions that aren't 2.x;
+     - missing chunks;
+     - chunk sizes that aren't a multiple of their record size;
+     - zone or generator indices that decrease or don't match the file;
+     - zones referring to instruments or samples that don't exist;
+     - sample ranges outside `smpl`.
+     ROM samples fail only if they're read.
+   - Exports `Generator` (operator names) and `SampleType`.
+   - Tests: `Sf2File.test.js`, using the in-memory builder `tests/n64_libultra/Sf2Writer.js`. With
+     `FW64_TEST_SOUNDFONT` set, it also checks a real General MIDI SoundFont. For GeneralUser GS 1.471 that includes
+     its known counts and preset names.
 4. **Bank conversion:** `Sf2Bank.js` (flattening, stereo, layers, `scaleTuning`, keymaps, encode rate, envelopes,
    sorting and validation, missing-preset failure), with unit tests on synthetic SoundFonts.
 5. **Sample extraction:** `AiffWriter.js`, resampling with loop scaling, VADPCM encoding, and the encoded-sample
