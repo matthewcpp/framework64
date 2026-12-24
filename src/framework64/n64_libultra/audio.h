@@ -16,6 +16,8 @@ typedef struct {
     uint32_t ctrl_file_size;
     uint32_t tbl_file_address;
     uint32_t song_count;
+    /** bank control data read from ROM, allocated with the default allocator */
+    ALBankFile* bank_file;
     ALBank* bank;
 } fw64SoundBank;
 
@@ -52,6 +54,9 @@ typedef struct {
     uint32_t ctrl_file_address;
     uint32_t ctrl_file_size;
     uint32_t tbl_file_address;
+    /** instrument bank control data and sequence bank header read from ROM, allocated with the default allocator */
+    ALBankFile* bank_file;
+    ALSeqFile* seq_file;
 } fw64MusicBank;
 
 struct fw64Audio {

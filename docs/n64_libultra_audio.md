@@ -5,7 +5,7 @@ This document records how we decided to retire the
 Docker image) and fold its work into the n64_libultra pipeline. It covers what we investigated, what we
 found, and what we decided along the way. It is updated at the end of each phase.
 
-Status: **Phase 0 and Phase 1 complete. Intended changes 1–5 complete. Retiring the container repo is pending. Phase 3 (runtime): step 0 (findings recorded) complete; step 1 (sound player) complete; step 2 (music player) complete; steps 3–4 to do.**
+Status: **Phase 0 and Phase 1 complete. Intended changes 1–5 complete. Retiring the container repo is pending. Phase 3 (runtime): step 0 (findings recorded) complete; step 1 (sound player) complete; step 2 (music player) complete; step 3 (bank loading) complete; step 4 to do.**
 
 ## Background: the original architecture
 
@@ -317,6 +317,23 @@ bugs the user saw come from how those wrappers behave:
 4. A pipeline check for the 32 KB sequence buffer; desktop's `play_music` doing nothing for the current track; the
    desktop `load_musicbank_asset` path bug; documenting the semantics in `audio.h`.
 
+**Follow-up requested by the user: reclaim audio memory (Step 3b, after Phase 3).** Step 3 stops bank loads leaking
+the audio heap, but the heap stays a fixed **320 KB** region (`NU_AU_HEAP_ADDR`, just below the framebuffers, not
+managed by the linker). n_audio's fixed internals use an estimated **~210 KB** of it:
+- synthesizer ~26 KB;
+- **two sequence players, ~68 KB, although framework64 only uses player 0**;
+- 64 × 1 KB DMA buffers ~66 KB;
+- command lists ~32 KB;
+- output buffers, sound player and stack ~17 KB.
+
+Ideas for getting memory back: replace `nuAuInit` (about 10 public NuSystem calls) with framework64's own audio init.
+- Initialise only one sequence player (about 34 KB).
+- Measure the real usage with `nuAuHeapGetUsed()` and size the heap to it plus a margin.
+- Allocate the heap as a static array, so the linker accounts for it and the saved memory becomes usable.
+- Possibly tune the DMA buffer count.
+
+Estimated gain: ~100–140 KB. Start by displaying `nuAuHeapGetUsed()`/`nuAuHeapGetFree()` in an example.
+
 ### Step 1: sound player
 *Status: complete. The user verified it manually (emulator and hardware) with the `audio_banks` example: rapid repeated
 play, stop right after play, stop after the sound finished (a stale handle), and switching banks while a sound played.
@@ -365,6 +382,31 @@ Everything behaved as expected.*
   tolerance is needed because tempo is stored per tick (`uspt = tempo * qnpt`, truncated), so it doesn't read back
   exactly. At speed 1.0 the tempo is never modified.
 - **`set_music_volume`** clamps to 0–1.
+
+### Step 3: bank loading without leaking the audio heap
+*Status: complete. The user verified it manually with the `audio_banks` and `audio_playback` examples: repeated
+music and sound bank switching followed by playback, switching banks while audio played, and regression checks of the
+step 1 and step 2 behaviour. Everything behaved as expected.*
+- `nuAuSndPlayerBankSet`, `nuAuSeqPlayerBankSet` and `nuAuSeqPlayerSeqSet` are no longer used. A bank's `.ctl` data
+  and the sequence bank header (`ALSeqFile`) are read with `nuPiReadRom` into buffers from
+  `fw64_allocator_memalign(fw64_default_allocator(), 16, size)`. The 16-byte alignment matches the data cache line,
+  which `nuPiReadRom` invalidates. Then `alBnkfNew(bank, tbl_rom_address)` / `alSeqFileNew(seqfile, sbk_rom_address)`
+  are called, and `alCSPSetBank` for music. `nuAuSeqFile_ptr` and `nuAuSeqBank_ptr` are set to the new buffers,
+  because `nuAuSeqPlayerSetNo` reads `nuAuSeqFile_ptr`.
+- **A buffer is freed only once nothing plays from it.**
+  - Loading or unloading a sound bank stops all sounds, then waits until every slot has been freed.
+  - Loading or unloading a music bank stops the music, then waits until the player is idle.
+  - The wait is a busy loop on the game thread, bounded at 120 audio frames (about 2 s). That's safe because the
+    audio manager thread (priority 70) preempts the graphics thread (50) and the main thread (10), so it keeps
+    processing the stop events, including envelope releases.
+  - If the wait times out, the load returns 0 and the old bank is kept rather than freed.
+  - `nuAuFrameCounter` is read through a `volatile` cast (`FW64_N64_AUDIO_FRAME`), since NuSystem doesn't declare it
+    volatile and the wait loop would otherwise be miscompiled.
+- **Loads return 0 on failure:** the asset can't be opened, the allocation fails, or the wait times out.
+- **`play_music` returns 0 for a sequence longer than the 32 KB sequence buffer**, which `nuAuSeqPlayerSetNo` would
+  otherwise overflow. Step 4 adds the same check at build time.
+- **Result:** bank memory comes from framework64's 512 KB heap and is reused. The audio heap now only holds n_audio's
+  fixed allocations from `nuAuInit` (reclaiming those is the Step 3b follow-up).
 
 ## Plan
 
