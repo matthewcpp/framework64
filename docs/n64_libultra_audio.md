@@ -5,7 +5,7 @@ This document records how we decided to retire the
 Docker image) and fold its work into the n64_libultra pipeline. It covers what we investigated, what we
 found, and what we decided along the way. It is updated at the end of each phase.
 
-Status: **Phase 0 complete. Phase 1: step 1.1 (Dockerfile and tool check) complete; step 1.2a (`Json2Ins` port, byte-identical `.ins` output) complete; step 1.2b (`BankCompiler`, byte-identical `.ctl`/`.tbl` output) complete.**
+Status: **Phase 0 complete. Phase 1: step 1.1 (Dockerfile and tool check) complete; step 1.2a (`Json2Ins` port, byte-identical `.ins` output) complete; step 1.2b (`BankCompiler`, byte-identical `.ctl`/`.tbl` output) complete; step 1.2c (`MidiType0` and `SequenceBank`, byte-identical output) complete.**
 
 ## Background: the original architecture
 
@@ -148,6 +148,22 @@ Worked out from the reference `.ctl` files and libultra's `libaudio.h` structs. 
 - `.tbl` is the concatenated `SSND` VADPCM data, each sample padded to 8 bytes.
 - Defaults for omitted properties follow the PC `ic` manual. Note that keymap `velocityMin` defaults to **1**.
   The SGI bank spells the tremolo properties `tremelo*`; both spellings are accepted.
+
+### `MIDICVT.EXE -o -s` and `SBC.EXE` behaviour (reproduced by `MidiType0.js` and `SequenceBank.js`)
+Worked out by comparing the example MIDIs with the reference outputs. All 8 files and all 3 sequence banks reproduce byte for byte.
+- `-s` keeps every channel message and the tempo meta event (`0x51`). It drops all other meta events (time and key
+  signatures, track names, MIDI port), and the reference inputs contained no sysex.
+- Note-offs (`0x8n`) become note-ons with velocity 0, whatever their original velocity.
+- All tracks are merged into one, and a single end-of-track marker goes **one tick after the last event**.
+- `-o` orders the events on each tick as **tempo, program change, pitch bend, notes, other channel events**.
+  Events with the same priority keep their source order (track, then position), so note-ons and note-offs keep
+  their relative order. This also applies to type-0 inputs.
+- The output uses running status, which is cancelled after meta events.
+- `SBC.EXE`: `S1` revision, a count, then `{offset, length}` pairs. The header is padded to 8 bytes with **`0xff`**.
+  Each sequence is padded to 8 bytes with zeros, and the stored length includes the padding.
+- Not covered by the reference inputs: channel and poly pressure (ordered with "other" events), sysex (removed), and
+  sequences whose length is already a multiple of 8 (not padded). The end-of-track position for files whose own
+  end-of-track markers come after their last event is also untested.
 
 ## Decisions
 
