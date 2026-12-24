@@ -1,0 +1,663 @@
+envelope Piano44KEnv
+{
+    attackTime = 0;
+    attackVolume = 127;
+    decayTime = 4000000;
+    decayVolume = 0;
+    releaseTime = 400000;
+}
+
+keymap Piano44K00key
+{
+    detune = 0;
+    keyBase = 36;
+    keyMax = 41;
+    keyMin = 0;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Piano44K00
+{
+    envelope = Piano44KEnv;
+    keymap = Piano44K00key;
+    pan = 64;
+    use ("sounds/GMPiano_C2.aifc");
+    volume = 127;
+}
+
+keymap Piano44K02key
+{
+    detune = 0;
+    keyBase = 53;
+    keyMax = 57;
+    keyMin = 50;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Piano44K02
+{
+    envelope = Piano44KEnv;
+    keymap = Piano44K02key;
+    pan = 64;
+    use ("sounds/GMPiano_F3.aifc");
+    volume = 127;
+}
+
+instrument Piano44K
+{
+    pan = 64;
+    volume = 127;
+    sound = Piano44K00;
+    sound = Piano44K02;
+}
+
+envelope defaultenv
+{
+    attackTime = 0;
+    attackVolume = 127;
+    decayTime = 500000;
+    decayVolume = 100;
+    releaseTime = 200000;
+}
+
+keymap Xylophone00Key
+{
+    detune = 0;
+    keyBase = 74;
+    keyMax = 65;
+    keyMin = 0;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Xylophone00
+{
+    envelope = defaultenv;
+    keymap = Xylophone00Key;
+    pan = 64;
+    use ("sounds/Glock_C4.19k.aifc");
+    volume = 127;
+}
+
+keymap Xylophone01Key
+{
+    detune = 0;
+    keyBase = 81;
+    keyMax = 73;
+    keyMin = 66;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Xylophone01
+{
+    envelope = defaultenv;
+    keymap = Xylophone01Key;
+    pan = 64;
+    use ("sounds/Glock_Bb4.23k.aifc");
+    volume = 127;
+}
+
+keymap Xylophone02Key
+{
+    detune = 0;
+    keyBase = 85;
+    keyMax = 78;
+    keyMin = 74;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Xylophone02
+{
+    envelope = defaultenv;
+    keymap = Xylophone02Key;
+    pan = 64;
+    use ("sounds/Glock_F5.27k.aifc");
+    volume = 127;
+}
+
+keymap Xylophone03Key
+{
+    detune = 0;
+    keyBase = 89;
+    keyMax = 101;
+    keyMin = 79;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Xylophone03
+{
+    envelope = defaultenv;
+    keymap = Xylophone03Key;
+    pan = 64;
+    use ("sounds/Glock_C6.33k.aifc");
+    volume = 127;
+}
+
+instrument Xylophone
+{
+    pan = 64;
+    volume = 127;
+    sound = Xylophone00;
+    sound = Xylophone01;
+    sound = Xylophone02;
+    sound = Xylophone03;
+}
+
+envelope MuteGtrEnv
+{
+    attackTime = 3000;
+    attackVolume = 127;
+    decayTime = 400000;
+    decayVolume = 0;
+    releaseTime = 60000;
+}
+
+keymap MutedGtr01Key
+{
+    detune = 0;
+    keyBase = 76;
+    keyMax = 68;
+    keyMin = 60;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound MutedGtr01
+{
+    envelope = MuteGtrEnv;
+    keymap = MutedGtr01Key;
+    pan = 64;
+    use ("sounds/JazzGtr_E5.22k.aifc");
+    volume = 127;
+}
+
+keymap MutedGtr02Key
+{
+    detune = 0;
+    keyBase = 85;
+    keyMax = 97;
+    keyMin = 69;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound MutedGtr02
+{
+    envelope = MuteGtrEnv;
+    keymap = MutedGtr02Key;
+    pan = 64;
+    use ("sounds/JazzGtr_Db6.22k.aifc");
+    volume = 127;
+}
+
+instrument MutedGtr
+{
+    pan = 64;
+    volume = 127;
+    sound = MutedGtr01;
+    sound = MutedGtr02;
+}
+
+keymap Slap1Bass00Key
+{
+    detune = 0;
+    keyBase = 48;
+    keyMax = 60;
+    keyMin = 0;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Slap1Bass00
+{
+    envelope = defaultenv;
+    keymap = Slap1Bass00Key;
+    pan = 64;
+    use ("sounds/SlapBass1_C3.22k.aifc");
+    volume = 127;
+}
+
+instrument Slap1Bass
+{
+    pan = 64;
+    volume = 127;
+    sound = Slap1Bass00;
+}
+
+envelope ViolinEnv
+{
+    attackTime = 0;
+    attackVolume = 127;
+    decayTime = 500000;
+    decayVolume = 80;
+    releaseTime = 200000;
+}
+
+keymap Violin00Key
+{
+    detune = 0;
+    keyBase = 85;
+    keyMax = 78;
+    keyMin = 0;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Violin00
+{
+    envelope = ViolinEnv;
+    keymap = Violin00Key;
+    pan = 64;
+    use ("sounds/Violin_C5.20k.aifc");
+    volume = 127;
+}
+
+keymap Violin01Key
+{
+    detune = 0;
+    keyBase = 98;
+    keyMax = 110;
+    keyMin = 79;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Violin01
+{
+    envelope = ViolinEnv;
+    keymap = Violin01Key;
+    pan = 64;
+    use ("sounds/Violin_C6.19k.aifc");
+    volume = 127;
+}
+
+instrument Violin
+{
+    pan = 64;
+    vibratoDelay = 6;
+    vibratoDepth = 8;
+    vibratoRate = 228;
+    vibratoType = 128;
+    volume = 127;
+    sound = Violin00;
+    sound = Violin01;
+}
+
+keymap Cello00Key
+{
+    detune = 0;
+    keyBase = 46;
+    keyMax = 37;
+    keyMin = 0;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Cello00
+{
+    envelope = defaultenv;
+    keymap = Cello00Key;
+    pan = 64;
+    use ("sounds/Cello_Bb1.22k.aifc");
+    volume = 127;
+}
+
+keymap Cello01Key
+{
+    detune = 0;
+    keyBase = 53;
+    keyMax = 45;
+    keyMin = 38;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Cello01
+{
+    envelope = defaultenv;
+    keymap = Cello01Key;
+    pan = 64;
+    use ("sounds/Cello_F2.22k.aifc");
+    volume = 127;
+}
+
+keymap Cello02Key
+{
+    detune = 0;
+    keyBase = 60;
+    keyMax = 52;
+    keyMin = 46;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Cello02
+{
+    envelope = defaultenv;
+    keymap = Cello02Key;
+    pan = 64;
+    use ("sounds/Cello_C3.22k.aifc");
+    volume = 127;
+}
+
+instrument Cello
+{
+    pan = 64;
+    vibratoDelay = 1;
+    vibratoDepth = 6;
+    vibratoRate = 222;
+    vibratoType = 128;
+    volume = 127;
+    sound = Cello00;
+    sound = Cello01;
+    sound = Cello02;
+}
+
+keymap Trombone00Key
+{
+    detune = 0;
+    keyBase = 65;
+    keyMax = 55;
+    keyMin = 0;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Trombone00
+{
+    envelope = defaultenv;
+    keymap = Trombone00Key;
+    pan = 64;
+    use ("sounds/Trombone_F3.22k.aifc");
+    volume = 127;
+}
+
+keymap Trombone01Key
+{
+    detune = 0;
+    keyBase = 72;
+    keyMax = 84;
+    keyMin = 56;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Trombone01
+{
+    envelope = defaultenv;
+    keymap = Trombone01Key;
+    pan = 64;
+    use ("sounds/Trombone_C4.22k.aifc");
+    volume = 127;
+}
+
+instrument Trombone
+{
+    pan = 64;
+    tremeloDelay = 1;
+    tremeloDepth = 8;
+    tremeloRate = 140;
+    tremeloType = 1;
+    volume = 127;
+    sound = Trombone00;
+    sound = Trombone01;
+}
+
+keymap BrassSection00Key
+{
+    detune = 0;
+    keyBase = 76;
+    keyMax = 67;
+    keyMin = 0;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound BrassSection00
+{
+    envelope = defaultenv;
+    keymap = BrassSection00Key;
+    pan = 64;
+    use ("sounds/BrassSect_E4.22k.aifc");
+    volume = 127;
+}
+
+keymap BrassSection01Key
+{
+    detune = 0;
+    keyBase = 84;
+    keyMax = 96;
+    keyMin = 68;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound BrassSection01
+{
+    envelope = defaultenv;
+    keymap = BrassSection01Key;
+    pan = 64;
+    use ("sounds/BrassSect_C5.22k.aifc");
+    volume = 127;
+}
+
+instrument BrassSection
+{
+    pan = 64;
+    volume = 127;
+    sound = BrassSection00;
+    sound = BrassSection01;
+}
+
+envelope percEnv
+{
+    attackTime = 0;
+    attackVolume = 127;
+    decayTime = 0;
+    decayVolume = 127;
+    releaseTime = 100000;
+}
+
+keymap KickDrum2Key
+{
+    detune = 0;
+    keyBase = 51;
+    keyMax = 35;
+    keyMin = 0;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound KickDrum2
+{
+    envelope = percEnv;
+    keymap = KickDrum2Key;
+    pan = 64;
+    use ("sounds/Kick2.17k.aifc");
+    volume = 127;
+}
+
+keymap AcSnareKey
+{
+    detune = 0;
+    keyBase = 52;
+    keyMax = 38;
+    keyMin = 38;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound AcSnare
+{
+    envelope = percEnv;
+    keymap = AcSnareKey;
+    pan = 64;
+    use ("sounds/AcSnare.22k.aifc");
+    volume = 127;
+}
+
+keymap ElecSnareKey
+{
+    detune = 0;
+    keyBase = 52;
+    keyMax = 40;
+    keyMin = 40;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound ElecSnare
+{
+    envelope = percEnv;
+    keymap = ElecSnareKey;
+    pan = 64;
+    use ("sounds/ElecSnare1.22k.aifc");
+    volume = 127;
+}
+
+keymap ClosedHHatKey
+{
+    detune = 0;
+    keyBase = 54;
+    keyMax = 42;
+    keyMin = 42;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound ClosedHHat
+{
+    envelope = percEnv;
+    keymap = ClosedHHatKey;
+    pan = 64;
+    use ("sounds/ClosedHat_2.22k.aifc");
+    volume = 80;
+}
+
+envelope PedalHatEnv
+{
+    attackTime = 8000;
+    attackVolume = 127;
+    decayTime = 200000;
+    decayVolume = 80;
+    releaseTime = 100000;
+}
+
+keymap PedalHHatKey
+{
+    detune = 0;
+    keyBase = 56;
+    keyMax = 44;
+    keyMin = 44;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound PedalHHat
+{
+    envelope = PedalHatEnv;
+    keymap = PedalHHatKey;
+    pan = 64;
+    use ("sounds/ClosedHat_2.22k.aifc");
+    volume = 86;
+}
+
+keymap OpenHHatKey
+{
+    detune = 0;
+    keyBase = 58;
+    keyMax = 46;
+    keyMin = 46;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound OpenHHat
+{
+    envelope = percEnv;
+    keymap = OpenHHatKey;
+    pan = 64;
+    use ("sounds/OpenHat.22k.aifc");
+    volume = 127;
+}
+
+envelope CrashEnv
+{
+    attackTime = 0;
+    attackVolume = 127;
+    decayTime = 800000;
+    decayVolume = 90;
+    releaseTime = 1000000;
+}
+
+keymap CrashCym1Key
+{
+    detune = 0;
+    keyBase = 62;
+    keyMax = 49;
+    keyMin = 49;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound CrashCym1
+{
+    envelope = CrashEnv;
+    keymap = CrashCym1Key;
+    pan = 64;
+    use ("sounds/Crash.20k.aifc");
+    volume = 127;
+}
+
+keymap RideCym1Key
+{
+    detune = 0;
+    keyBase = 63;
+    keyMax = 51;
+    keyMin = 51;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound RideCym1
+{
+    envelope = percEnv;
+    keymap = RideCym1Key;
+    pan = 64;
+    use ("sounds/Ride.22k.aifc");
+    volume = 127;
+}
+
+instrument Standard_Kit
+{
+    pan = 64;
+    volume = 127;
+    sound = KickDrum2;
+    sound = AcSnare;
+    sound = ElecSnare;
+    sound = ClosedHHat;
+    sound = PedalHHat;
+    sound = OpenHHat;
+    sound = CrashCym1;
+    sound = RideCym1;
+}
+
+bank GenMidiBank
+{
+    percussionDefault = Standard_Kit;
+    sampleRate = 44100;
+    instrument [0] = Piano44K;
+    instrument [13] = Xylophone;
+    instrument [28] = MutedGtr;
+    instrument [36] = Slap1Bass;
+    instrument [40] = Violin;
+    instrument [42] = Cello;
+    instrument [57] = Trombone;
+    instrument [61] = BrassSection;
+}
+

@@ -1,0 +1,89 @@
+{
+  "envelopes": [
+    {
+      "name": "se_env",
+      "attackTime": 0,
+      "attackVolume": 127,
+      "decayTime": 4000000,
+      "decayVolume": 0,
+      "releaseTime": 200000
+    }
+  ],
+  "keymaps": [
+    {
+      "name": "se_keymap0",
+      "detune": 0,
+      "keyBase": 75,
+      "keyMax": 63,
+      "keyMin": 63,
+      "velocityMax": 127,
+      "velocityMin": 0
+    }
+  ],
+  "sounds": [
+    {
+      "name": "se_sound0",
+      "use": "misc_sound.aifc",
+      "pan": 64,
+      "volume": 127,
+      "envelope": 0,
+      "keymap": 0
+    },
+    {
+      "name": "se_sound1",
+      "use": "negative.aifc",
+      "pan": 64,
+      "volume": 127,
+      "envelope": 0,
+      "keymap": 0
+    },
+    {
+      "name": "se_sound2",
+      "use": "negative_2.aifc",
+      "pan": 64,
+      "volume": 127,
+      "envelope": 0,
+      "keymap": 0
+    },
+    {
+      "name": "se_sound3",
+      "use": "save.aifc",
+      "pan": 64,
+      "volume": 127,
+      "envelope": 0,
+      "keymap": 0
+    },
+    {
+      "name": "se_sound4",
+      "use": "sharp_echo.aifc",
+      "pan": 64,
+      "volume": 127,
+      "envelope": 0,
+      "keymap": 0
+    }
+  ],
+  "instruments": [
+    {
+      "name": "se_instrument",
+      "volume": 127,
+      "pan": 64,
+      "sounds": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    }
+  ],
+  "bank": {
+    "name": "se_bank",
+    "sampleRate": 44100,
+    "instruments": [
+      {
+        "instrument": 0,
+        "program": 0
+      }
+    ]
+  }
+}

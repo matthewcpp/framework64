@@ -1,0 +1,705 @@
+envelope Piano44KEnv
+{
+    attackTime = 0;
+    attackVolume = 127;
+    decayTime = 4000000;
+    decayVolume = 0;
+    releaseTime = 400000;
+}
+
+keymap Piano44K00key
+{
+    detune = 0;
+    keyBase = 36;
+    keyMax = 41;
+    keyMin = 0;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Piano44K00
+{
+    envelope = Piano44KEnv;
+    keymap = Piano44K00key;
+    pan = 64;
+    use ("sounds/GMPiano_C2.aifc");
+    volume = 127;
+}
+
+keymap Piano44K01key
+{
+    detune = 0;
+    keyBase = 46;
+    keyMax = 49;
+    keyMin = 42;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Piano44K01
+{
+    envelope = Piano44KEnv;
+    keymap = Piano44K01key;
+    pan = 64;
+    use ("sounds/GMPiano_Bb2.aifc");
+    volume = 127;
+}
+
+keymap Piano44K02key
+{
+    detune = 0;
+    keyBase = 53;
+    keyMax = 57;
+    keyMin = 50;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Piano44K02
+{
+    envelope = Piano44KEnv;
+    keymap = Piano44K02key;
+    pan = 64;
+    use ("sounds/GMPiano_F3.aifc");
+    volume = 127;
+}
+
+keymap Piano44K03key
+{
+    detune = 0;
+    keyBase = 60;
+    keyMax = 63;
+    keyMin = 58;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Piano44K03
+{
+    envelope = Piano44KEnv;
+    keymap = Piano44K03key;
+    pan = 64;
+    use ("sounds/GMPiano_C4.aifc");
+    volume = 127;
+}
+
+keymap Piano44K04key
+{
+    detune = 0;
+    keyBase = 67;
+    keyMax = 69;
+    keyMin = 64;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Piano44K04
+{
+    envelope = Piano44KEnv;
+    keymap = Piano44K04key;
+    pan = 64;
+    use ("sounds/GMPiano_G4.aifc");
+    volume = 127;
+}
+
+keymap Piano44K05key
+{
+    detune = 0;
+    keyBase = 72;
+    keyMax = 75;
+    keyMin = 70;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Piano44K05
+{
+    envelope = Piano44KEnv;
+    keymap = Piano44K05key;
+    pan = 64;
+    use ("sounds/GMPiano_C5.aifc");
+    volume = 127;
+}
+
+keymap Piano44K06key
+{
+    detune = 0;
+    keyBase = 79;
+    keyMax = 81;
+    keyMin = 76;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Piano44K06
+{
+    envelope = Piano44KEnv;
+    keymap = Piano44K06key;
+    pan = 64;
+    use ("sounds/GMPiano_G5.aifc");
+    volume = 127;
+}
+
+keymap Piano44K07key
+{
+    detune = 0;
+    keyBase = 84;
+    keyMax = 96;
+    keyMin = 82;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Piano44K07
+{
+    envelope = Piano44KEnv;
+    keymap = Piano44K07key;
+    pan = 64;
+    use ("sounds/GMPiano_C6.aifc");
+    volume = 127;
+}
+
+instrument Piano44K
+{
+    pan = 64;
+    volume = 127;
+    sound = Piano44K00;
+    sound = Piano44K01;
+    sound = Piano44K02;
+    sound = Piano44K03;
+    sound = Piano44K04;
+    sound = Piano44K05;
+    sound = Piano44K06;
+    sound = Piano44K07;
+}
+
+envelope defaultenv
+{
+    attackTime = 0;
+    attackVolume = 127;
+    decayTime = 500000;
+    decayVolume = 100;
+    releaseTime = 200000;
+}
+
+keymap Harp00Key
+{
+    detune = 0;
+    keyBase = 93;
+    keyMax = 105;
+    keyMin = 0;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Harp00
+{
+    envelope = defaultenv;
+    keymap = Harp00Key;
+    pan = 64;
+    use ("sounds/Harp_E5.16k.aifc");
+    volume = 127;
+}
+
+instrument Harp
+{
+    pan = 64;
+    volume = 127;
+    sound = Harp00;
+}
+
+keymap StrgEnsmbl00Key
+{
+    detune = 0;
+    keyBase = 68;
+    keyMax = 59;
+    keyMin = 0;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound StrgEnsmbl00
+{
+    envelope = defaultenv;
+    keymap = StrgEnsmbl00Key;
+    pan = 64;
+    use ("sounds/Strings_Ab3.22k.aifc");
+    volume = 127;
+}
+
+keymap StrgEnsmbl01Key
+{
+    detune = 0;
+    keyBase = 76;
+    keyMax = 64;
+    keyMin = 60;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound StrgEnsmbl01
+{
+    envelope = defaultenv;
+    keymap = StrgEnsmbl01Key;
+    pan = 64;
+    use ("sounds/Strings_E4.22k.aifc");
+    volume = 127;
+}
+
+keymap StrgEnsmbl02Key
+{
+    detune = 0;
+    keyBase = 78;
+    keyMax = 71;
+    keyMin = 65;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound StrgEnsmbl02
+{
+    envelope = defaultenv;
+    keymap = StrgEnsmbl02Key;
+    pan = 64;
+    use ("sounds/Strings_Gb4.22k.aifc");
+    volume = 127;
+}
+
+keymap StrgEnsmbl03Key
+{
+    detune = 0;
+    keyBase = 86;
+    keyMax = 79;
+    keyMin = 72;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound StrgEnsmbl03
+{
+    envelope = defaultenv;
+    keymap = StrgEnsmbl03Key;
+    pan = 64;
+    use ("sounds/Strings_D5.22k.aifc");
+    volume = 127;
+}
+
+keymap StrgEnsmbl04Key
+{
+    detune = 0;
+    keyBase = 96;
+    keyMax = 108;
+    keyMin = 80;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound StrgEnsmbl04
+{
+    envelope = defaultenv;
+    keymap = StrgEnsmbl04Key;
+    pan = 64;
+    use ("sounds/Strings_C6.22k.aifc");
+    volume = 127;
+}
+
+instrument StrgEnsmbl
+{
+    pan = 64;
+    tremeloDelay = 1;
+    tremeloDepth = 9;
+    tremeloRate = 110;
+    tremeloType = 1;
+    volume = 127;
+    sound = StrgEnsmbl00;
+    sound = StrgEnsmbl01;
+    sound = StrgEnsmbl02;
+    sound = StrgEnsmbl03;
+    sound = StrgEnsmbl04;
+}
+
+envelope SlowStrgEnv
+{
+    attackTime = 80000;
+    attackVolume = 127;
+    decayTime = 800000;
+    decayVolume = 100;
+    releaseTime = 100000;
+}
+
+keymap SlowStrg03Key
+{
+    detune = 0;
+    keyBase = 86;
+    keyMax = 79;
+    keyMin = 72;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound SlowStrg03
+{
+    envelope = SlowStrgEnv;
+    keymap = SlowStrg03Key;
+    pan = 64;
+    use ("sounds/Strings_D5.22k.aifc");
+    volume = 127;
+}
+
+keymap SlowStrg04Key
+{
+    detune = 0;
+    keyBase = 96;
+    keyMax = 108;
+    keyMin = 80;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound SlowStrg04
+{
+    envelope = SlowStrgEnv;
+    keymap = SlowStrg04Key;
+    pan = 64;
+    use ("sounds/Strings_C6.22k.aifc");
+    volume = 127;
+}
+
+instrument SlowStrg
+{
+    pan = 64;
+    tremeloDelay = 1;
+    tremeloDepth = 6;
+    tremeloRate = 100;
+    tremeloType = 1;
+    volume = 127;
+    sound = SlowStrg03;
+    sound = SlowStrg04;
+}
+
+keymap Trumpet00Key
+{
+    detune = 0;
+    keyBase = 81;
+    keyMax = 71;
+    keyMin = 0;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Trumpet00
+{
+    envelope = defaultenv;
+    keymap = Trumpet00Key;
+    pan = 64;
+    use ("sounds/Trumpet_A4.22k.aifc");
+    volume = 127;
+}
+
+keymap Trumpet01Key
+{
+    detune = 0;
+    keyBase = 86;
+    keyMax = 74;
+    keyMin = 72;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Trumpet01
+{
+    envelope = defaultenv;
+    keymap = Trumpet01Key;
+    pan = 64;
+    use ("sounds/Trumpet_Db5.20k.aifc");
+    volume = 127;
+}
+
+keymap Trumpet02Key
+{
+    detune = 0;
+    keyBase = 89;
+    keyMax = 78;
+    keyMin = 75;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Trumpet02
+{
+    envelope = defaultenv;
+    keymap = Trumpet02Key;
+    pan = 64;
+    use ("sounds/Trumpet_F5.22k.aifc");
+    volume = 127;
+}
+
+keymap Trumpet03Key
+{
+    detune = 0;
+    keyBase = 94;
+    keyMax = 106;
+    keyMin = 79;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Trumpet03
+{
+    envelope = defaultenv;
+    keymap = Trumpet03Key;
+    pan = 64;
+    use ("sounds/Trumpet_A5.20k.aifc");
+    volume = 127;
+}
+
+instrument Trumpet
+{
+    pan = 64;
+    tremeloDelay = 1;
+    tremeloDepth = 8;
+    tremeloRate = 170;
+    tremeloType = 1;
+    volume = 127;
+    sound = Trumpet00;
+    sound = Trumpet01;
+    sound = Trumpet02;
+    sound = Trumpet03;
+}
+
+keymap Trombone00Key
+{
+    detune = 0;
+    keyBase = 65;
+    keyMax = 55;
+    keyMin = 0;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Trombone00
+{
+    envelope = defaultenv;
+    keymap = Trombone00Key;
+    pan = 64;
+    use ("sounds/Trombone_F3.22k.aifc");
+    volume = 127;
+}
+
+keymap Trombone01Key
+{
+    detune = 0;
+    keyBase = 72;
+    keyMax = 84;
+    keyMin = 56;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Trombone01
+{
+    envelope = defaultenv;
+    keymap = Trombone01Key;
+    pan = 64;
+    use ("sounds/Trombone_C4.22k.aifc");
+    volume = 127;
+}
+
+instrument Trombone
+{
+    pan = 64;
+    tremeloDelay = 1;
+    tremeloDepth = 8;
+    tremeloRate = 140;
+    tremeloType = 1;
+    volume = 127;
+    sound = Trombone00;
+    sound = Trombone01;
+}
+
+keymap Tuba00Key
+{
+    detune = 0;
+    keyBase = 60;
+    keyMax = 72;
+    keyMin = 0;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Tuba00
+{
+    envelope = defaultenv;
+    keymap = Tuba00Key;
+    pan = 64;
+    use ("sounds/Tuba_C3.22k.aifc");
+    volume = 127;
+}
+
+instrument Tuba
+{
+    pan = 64;
+    volume = 127;
+    sound = Tuba00;
+}
+
+keymap FrHorn00Key
+{
+    detune = 0;
+    keyBase = 77;
+    keyMax = 89;
+    keyMin = 0;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound FrHorn00
+{
+    envelope = defaultenv;
+    keymap = FrHorn00Key;
+    pan = 64;
+    use ("sounds/FrHorn_F4.22k.aifc");
+    volume = 127;
+}
+
+instrument FrHorn
+{
+    pan = 64;
+    tremeloDelay = 1;
+    tremeloDepth = 10;
+    tremeloRate = 140;
+    tremeloType = 1;
+    volume = 127;
+    sound = FrHorn00;
+}
+
+keymap NewAgePad00Key
+{
+    detune = 0;
+    keyBase = 84;
+    keyMax = 96;
+    keyMin = 0;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound NewAgePad00
+{
+    envelope = defaultenv;
+    keymap = NewAgePad00Key;
+    pan = 64;
+    use ("sounds/NewAgePad_C5.22k.aifc");
+    volume = 127;
+}
+
+instrument NewAgePad
+{
+    pan = 64;
+    volume = 127;
+    sound = NewAgePad00;
+}
+
+keymap SpaceVoice00Key
+{
+    detune = 0;
+    keyBase = 84;
+    keyMax = 96;
+    keyMin = 0;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound SpaceVoice00
+{
+    envelope = defaultenv;
+    keymap = SpaceVoice00Key;
+    pan = 64;
+    use ("sounds/SpaceVoice_C5.22k.aifc");
+    volume = 127;
+}
+
+instrument SpaceVoice
+{
+    pan = 64;
+    volume = 127;
+    sound = SpaceVoice00;
+}
+
+keymap Goblins00Key
+{
+    detune = 0;
+    keyBase = 84;
+    keyMax = 96;
+    keyMin = 0;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Goblins00
+{
+    envelope = defaultenv;
+    keymap = Goblins00Key;
+    pan = 64;
+    use ("sounds/Goblins_C5.22k.aifc");
+    volume = 127;
+}
+
+instrument Goblins
+{
+    pan = 64;
+    volume = 127;
+    sound = Goblins00;
+}
+
+envelope percEnv
+{
+    attackTime = 0;
+    attackVolume = 127;
+    decayTime = 0;
+    decayVolume = 127;
+    releaseTime = 100000;
+}
+
+keymap ClavesKey
+{
+    detune = 0;
+    keyBase = 93;
+    keyMax = 75;
+    keyMin = 75;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound Claves
+{
+    envelope = percEnv;
+    keymap = ClavesKey;
+    pan = 64;
+    use ("sounds/Claves.15k.aifc");
+    volume = 127;
+}
+
+instrument Standard_Kit
+{
+    pan = 64;
+    volume = 127;
+    sound = Claves;
+}
+
+bank GenMidiBank
+{
+    percussionDefault = Standard_Kit;
+    sampleRate = 44100;
+    instrument [0] = Piano44K;
+    instrument [46] = Harp;
+    instrument [48] = StrgEnsmbl;
+    instrument [49] = SlowStrg;
+    instrument [56] = Trumpet;
+    instrument [57] = Trombone;
+    instrument [58] = Tuba;
+    instrument [60] = FrHorn;
+    instrument [88] = NewAgePad;
+    instrument [91] = SpaceVoice;
+    instrument [101] = Goblins;
+}
+
