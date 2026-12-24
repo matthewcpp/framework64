@@ -5,7 +5,7 @@ This document records how we decided to retire the
 Docker image) and fold its work into the n64_libultra pipeline. It covers what we investigated, what we
 found, and what we decided along the way. It is updated at the end of each phase.
 
-Status: **Phase 0 complete. Phase 1: step 1.1 (Dockerfile and tool check) complete; step 1.2a (`Json2Ins` port, byte-identical `.ins` output) complete; step 1.2b (`BankCompiler`, byte-identical `.ctl`/`.tbl` output) complete; step 1.2c (`MidiType0` and `SequenceBank`, byte-identical output) complete; step 1.2d (processors use the in-pipeline tools; `docker run matthewcpp/framework64-audio` removed) complete. Step 1.3 (the n64_libultra pipeline runs in its container; `RunInDocker` plugin fixes) complete. **Intended changes:** 1 (sorted file listings on all platforms) and 2 (per-bank sound bank sample rate) complete.**
+Status: **Phase 0 complete. Phase 1: step 1.1 (Dockerfile and tool check) complete; step 1.2a (`Json2Ins` port, byte-identical `.ins` output) complete; step 1.2b (`BankCompiler`, byte-identical `.ctl`/`.tbl` output) complete; step 1.2c (`MidiType0` and `SequenceBank`, byte-identical output) complete; step 1.2d (processors use the in-pipeline tools; `docker run matthewcpp/framework64-audio` removed) complete. Step 1.3 (the n64_libultra pipeline runs in its container; `RunInDocker` plugin fixes) complete. **Intended changes:** 1 (sorted file listings on all platforms) 2 (per-bank sound bank sample rate) and 3 (channel 10 program changes) complete.**
 
 ## Background: the original architecture
 
@@ -189,6 +189,26 @@ GM bank tarball:
 - URL: `https://drive.google.com/uc?export=download&id=1QGQpquTUF-mGVRDu_uoso3srHg0JJyMy`
 - SHA-256: `842d82e6e50c95962c1936bfbf2ccaf39f6d8ed72632efd046d6d470ded0f297`
 - Contents: `n64_gm/{n64_gm.json, n64_gm.ins, sounds/*.aifc}` (410 samples)
+
+### libnaudio compact sequence player (source in the image under `/usr/src/PR/libsrc/libnaudio`)
+framework64 links `nualsgi_n` and `n_audio`. Reading `n_csplayer.c` and `n_seqplayer.c`:
+- When the bank is set, every channel is given the **first non-NULL instrument** in the bank, and channel 10 is given
+  `bank->percussion` (the `percussionDefault` drum kit).
+- A **program change is honoured on every channel, including channel 10**: the channel switches to
+  `bank->instArray[program]`. So a program change on channel 10 really does play the drum part with a melodic instrument.
+- Program changes with `program >= instCount` are ignored. **A program change to a NULL slot (`program < instCount`)
+  calls `__n_setInstChanState(NULL)`, which dereferences NULL.** `json2ins` only keeps instruments that play notes, so a
+  program change on a channel with no notes leaves a NULL slot. `erudnext 7` and `qeynos6` do this at tick 0, and they
+  sound "weird" on an emulator and on hardware, although they don't lock up. `alBnkfNew` isn't part of `libnaudio`, so
+  exactly how NULL offsets are patched at load time hasn't been checked.
+- Notes with no matching keymap are skipped (`__n_lookupSoundQuick` returns 0).
+
+### Channel 10 program changes (intended change 3)
+In General MIDI, a program change on channel 10 selects a **drum kit**, and the N64 General MIDI bank has a single kit.
+`MidiType0` therefore removes channel-10 program changes from the sequence, and `Json2Ins` ignores them, so percussion
+always plays the kit and the kit's sounds are included in the bank. Both take a `keepPercussionProgramChanges` option
+that restores the legacy behaviour; the legacy reference comparisons use it. Affected examples: `freportn 5` (program 51,
+whose 652 drum notes previously played as `Synth2Strg`, and whose bank had no kit), `gfaydark` (48) and `bomb_omb` (0).
 
 ## Asset manifest: sound bank sample rate
 `soundBanks` entries take an optional `sampleRate` (n64_libultra only; desktop and web copy the source files unchanged):

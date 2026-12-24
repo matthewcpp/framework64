@@ -31,7 +31,8 @@ for (const bank of bankNames("music")) {
     test(`music bank ${bank} matches reference .ins`, {skip: gmSkipReason}, () => {
         const bankDir = path.join(referenceDir, "music", bank);
         const jobDir = path.join(bankDir, "job");
-        const json2ins = Json2Ins.load(path.join(gmDir, "n64_gm.json"));
+        // json2ins honoured program changes on the percussion channel
+        const json2ins = Json2Ins.load(path.join(gmDir, "n64_gm.json"), {keepPercussionProgramChanges: true});
 
         // the reference bank json lists the songs in the order they were processed
         for (const song of JSON.parse(fs.readFileSync(path.join(bankDir, `${bank}.json`), "utf8"))) {
@@ -39,5 +40,20 @@ for (const bank of bankNames("music")) {
         }
 
         assert.strictEqual(json2ins.toIns(), fs.readFileSync(path.join(jobDir, `${bank}.ins`), "utf8"));
+    });
+
+    test(`music bank ${bank} includes the drum kit for percussion notes`, {skip: gmSkipReason}, () => {
+        const bankDir = path.join(referenceDir, "music", bank);
+        const json2ins = Json2Ins.load(path.join(gmDir, "n64_gm.json"));
+
+        for (const song of JSON.parse(fs.readFileSync(path.join(bankDir, `${bank}.json`), "utf8"))) {
+            json2ins.filterMidiFile(path.join(bankDir, "job", `${song}.mid`));
+        }
+
+        // every example bank plays notes on the percussion channel.  Program changes on that channel previously caused
+        // the drum notes to be looked up in a melodic instrument, which removed the kit from musicbank2
+        const ins = json2ins.toIns();
+        assert.match(ins, /^instrument Standard_Kit$/m);
+        assert.match(ins, /^    percussionDefault = Standard_Kit;$/m);
     });
 }

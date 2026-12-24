@@ -11,6 +11,10 @@ const PercussionChannel = 9;
  *
  * This is a port of the json2ins tool from framework64-audio-container and produces identical output.
  * Note that object keys are written in sorted order to match the original implementation.
+ *
+ * Unlike json2ins, program changes on the percussion channel (MIDI channel 10) are ignored unless
+ * options.keepPercussionProgramChanges is set, so that the drum kit is included for percussion notes.
+ * This matches MidiType0, which removes them from the sequence.
  */
 class Json2Ins {
     _bank;
@@ -18,13 +22,15 @@ class Json2Ins {
     _serialized = null;
     _filtersEnabled = false;
     _output = null;
+    _keepPercussionProgramChanges;
 
-    constructor(bankData) {
+    constructor(bankData, options = {}) {
         this._bank = bankData;
+        this._keepPercussionProgramChanges = options.keepPercussionProgramChanges ?? false;
     }
 
-    static load(path) {
-        return new Json2Ins(JSON.parse(fs.readFileSync(path, "utf8")));
+    static load(path, options = {}) {
+        return new Json2Ins(JSON.parse(fs.readFileSync(path, "utf8")), options);
     }
 
     /** Marks the bank objects needed to play all notes in the supplied type 0 MIDI file. */
@@ -51,7 +57,7 @@ class Json2Ins {
                 this._addNote(channelPrograms[event.channel], event.data[0], event.data[1]);
             }
 
-            if (event.isProgramChange) {
+            if (event.isProgramChange && (event.channel !== PercussionChannel || this._keepPercussionProgramChanges)) {
                 channelPrograms[event.channel] = event.data[0];
             }
         }

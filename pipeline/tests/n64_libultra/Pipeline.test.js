@@ -1,6 +1,7 @@
-// Runs the complete n64_libultra asset pipeline for the audio_banks example and checks the audio outputs against the
-// reference outputs of the legacy audio container.  Requires the n64_libultra container and is skipped elsewhere.
+// Runs the complete n64_libultra asset pipeline for the audio_banks example and checks the audio outputs: bank files,
+// headers and the asset bundle wrapping.  Requires the n64_libultra container and is skipped elsewhere.
 
+const AudioBankBuilder = require("../../n64_libultra/AudioBankBuilder");
 const Reference = require("./ReferenceData");
 
 const { test } = require("node:test");
@@ -11,10 +12,6 @@ const path = require("path");
 
 const containerSkipReason = process.env.FW64_DOCKER_CONTAINER === "n64_libultra" ? false : "requires the n64_libultra container";
 const exampleManifest = path.join(__dirname, "..", "..", "..", "examples", "audio_banks", "assets.json");
-
-function readReference(relativePath) {
-    return fs.readFileSync(Reference.referenceFile(relativePath));
-}
 
 /** Bank files written by SoundBank.writeFile: u32 count, u32 ctl size, then the .ctl and .tbl data */
 function parseBankFile(data) {
@@ -27,7 +24,7 @@ function expectedHeader(prefix, names) {
     return "#pragma once\n\n" + defines.join("");
 }
 
-test("audio_banks example pipeline output matches reference", {skip: containerSkipReason}, async () => {
+test("audio_banks example pipeline produces the expected audio outputs", {skip: containerSkipReason}, async () => {
     const Pipeline = require("../../Pipeline");
     const outputDir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fw64_pipeline_test_")), "assets");
 
@@ -49,16 +46,22 @@ test("audio_banks example pipeline output matches reference", {skip: containerSk
     for (const bank of ["musicbank1", "musicbank2"]) {
         const songs = Reference.bankContents("music", bank);
 
+        // the music bank contents are verified against the legacy references in AudioBankBuilder.test.js, here the
+        // pipeline output is compared with the builder to verify the processor and asset bundle
+        const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "fw64_pipeline_test_"));
+        const expected = await AudioBankBuilder.buildMusicBank(path.join(Reference.assetDir, Reference.bankSources.music[bank]), bank, workDir, AudioBankBuilder.generalMidiDirectory());
+        assert.deepStrictEqual(expected.songs, songs);
+
         const instrumentBank = parseBankFile(fs.readFileSync(path.join(outputDir, `${bank}.instrumentbank`)));
         assert.strictEqual(instrumentBank.count, 0);
-        assert.ok(instrumentBank.ctl.equals(readReference(`music/${bank}/${bank}.ctl`)), `${bank} ctl`);
-        assert.strictEqual(Reference.sha256(instrumentBank.tbl), Reference.referenceSha256(`music/${bank}/${bank}.tbl`), `${bank} tbl`);
+        assert.ok(instrumentBank.ctl.equals(fs.readFileSync(expected.ctlPath)), `${bank} ctl`);
+        assert.ok(instrumentBank.tbl.equals(fs.readFileSync(expected.tblPath)), `${bank} tbl`);
 
         const musicBank = fs.readFileSync(path.join(outputDir, `${bank}.musicbank`));
-        const referenceSbk = readReference(`music/${bank}/${bank}.sbk`);
+        const expectedSbk = fs.readFileSync(expected.sbkPath);
         assert.strictEqual(musicBank.readUInt32BE(0), songs.length, `${bank} song count`);
-        assert.strictEqual(musicBank.readUInt32BE(8), referenceSbk.length, `${bank} sbk size`);
-        assert.ok(musicBank.subarray(12).equals(referenceSbk), `${bank} sbk`);
+        assert.strictEqual(musicBank.readUInt32BE(8), expectedSbk.length, `${bank} sbk size`);
+        assert.ok(musicBank.subarray(12).equals(expectedSbk), `${bank} sbk`);
 
         assert.strictEqual(fs.readFileSync(path.join(includeDir, `music_bank_${bank}.h`), "utf8"), expectedHeader(`music_bank_${bank}`, songs));
     }

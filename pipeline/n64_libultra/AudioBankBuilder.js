@@ -73,8 +73,10 @@ async function buildSoundBank(sourceDirectory, name, workDirectory, options = {}
  * General MIDI instruments needed to play them.  Intermediate files are written to workDirectory.
  *
  * Returns {ctlPath, tblPath, sbkPath, songs} where songs is the list of song names, in sequence number order.
+ * options.keepPercussionProgramChanges keeps program changes on MIDI channel 10, see MidiType0.
  */
-async function buildMusicBank(sourceDirectory, name, workDirectory, generalMidiDirectory) {
+async function buildMusicBank(sourceDirectory, name, workDirectory, generalMidiDirectory, options = {}) {
+    const midiOptions = {keepPercussionProgramChanges: options.keepPercussionProgramChanges ?? false};
     const songs = [];
     const type0Paths = [];
     const compressedPaths = [];
@@ -89,7 +91,7 @@ async function buildMusicBank(sourceDirectory, name, workDirectory, generalMidiD
         const type0Path = path.join(workDirectory, file);
         const compressedPath = path.join(workDirectory, `${songName}.cmp`);
 
-        MidiType0.convertFile(path.join(sourceDirectory, file), type0Path);
+        MidiType0.convertFile(path.join(sourceDirectory, file), type0Path, midiOptions);
         await AudioTools.midiCompress(type0Path, compressedPath);
 
         songs.push(songName);
@@ -105,7 +107,7 @@ async function buildMusicBank(sourceDirectory, name, workDirectory, generalMidiD
     SequenceBank.writeFile(sbkPath, compressedPaths);
 
     // filter the General MIDI bank to only the instruments needed to play the songs
-    const json2ins = Json2Ins.load(path.join(generalMidiDirectory, "n64_gm.json"));
+    const json2ins = Json2Ins.load(path.join(generalMidiDirectory, "n64_gm.json"), midiOptions);
     for (const type0Path of type0Paths) {
         json2ins.filterMidiFile(type0Path);
     }

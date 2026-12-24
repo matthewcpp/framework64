@@ -10,6 +10,7 @@
 const AudioBankBuilder = require("../../n64_libultra/AudioBankBuilder");
 const AudioTools = require("../../n64_libultra/AudioTools");
 const SoundBankData = require("../../n64_libultra/SoundBankData");
+const { MidiFile } = require("../../n64_libultra/Midi");
 const Reference = require("./ReferenceData");
 
 const { test } = require("node:test");
@@ -187,7 +188,9 @@ for (const [bank, sourceDir] of Object.entries(Reference.bankSources.music)) {
 
     test(`music bank ${bank} matches reference`, {skip: containerSkipReason}, async () => {
         const workDir = workDirectory();
-        const result = await AudioBankBuilder.buildMusicBank(path.join(Reference.assetDir, sourceDir), bank, workDir, AudioBankBuilder.generalMidiDirectory());
+        // the legacy tools kept program changes on the percussion channel
+        const options = {keepPercussionProgramChanges: true};
+        const result = await AudioBankBuilder.buildMusicBank(path.join(Reference.assetDir, sourceDir), bank, workDir, AudioBankBuilder.generalMidiDirectory(), options);
         assert.deepStrictEqual(result.songs, Reference.bankContents("music", bank));
 
         for (const song of result.songs) {
@@ -199,6 +202,21 @@ for (const [bank, sourceDir] of Object.entries(Reference.bankSources.music)) {
         assertFileMatches(result.sbkPath, `music/${bank}/${bank}.sbk`);
         assertFileMatches(result.ctlPath, `music/${bank}/${bank}.ctl`);
         assert.strictEqual(Reference.sha256(fs.readFileSync(result.tblPath)), Reference.referenceSha256(`music/${bank}/${bank}.tbl`), "tbl");
+    });
+}
+
+for (const [bank, sourceDir] of Object.entries(Reference.bankSources.music)) {
+    test(`music bank ${bank} plays percussion with the drum kit`, {skip: containerSkipReason}, async () => {
+        const workDir = workDirectory();
+        const result = await AudioBankBuilder.buildMusicBank(path.join(Reference.assetDir, sourceDir), bank, workDir, AudioBankBuilder.generalMidiDirectory());
+
+        for (const song of result.songs) {
+            const events = MidiFile.load(path.join(workDir, `${song}.mid`)).tracks[0];
+            assert.ok(!events.some(event => event.isChannelEvent && event.isProgramChange && event.channel === 9), `${song} percussion program change`);
+        }
+
+        const ins = fs.readFileSync(path.join(workDir, `${bank}.ins`), "utf8");
+        assert.match(ins, /^    percussionDefault = Standard_Kit;$/m);
     });
 }
 
