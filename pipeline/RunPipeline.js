@@ -18,11 +18,14 @@ program
     .argument("<assetDirectory>")
     .argument("<outputDirectory>")
     .argument("[pluginManifestFile]")
+    .option("--cache-dir <directory>", "directory for files that persist between pipeline runs, such as downloads")
     .action(runPipeline);
 
 program.parse();
 
-async function runPipeline(platform, assetManifestFile, assetDirectory, outputDirectory, pluginManifestFile = null) {
+async function runPipeline(platform, assetManifestFile, assetDirectory, outputDirectory, pluginManifestFile = null, options = {}) {
+    const cacheDirectory = options.cacheDir ?? null;
+
     if (!fse.existsSync(assetManifestFile)) {
         console.log(`Asset manifest file: ${assetManifestFile} does not exist.`);
         process.exit(1);
@@ -48,5 +51,9 @@ async function runPipeline(platform, assetManifestFile, assetDirectory, outputDi
         console.log(`    Plugin manifest file: ${pluginManifestFile}`);
     }
 
-    await Pipeline.prepareAssets(assetManifestFile, assetDirectory, platform, outputDirectory, pluginManifestFile);
+    if (cacheDirectory !== null) {
+        console.log(`    Cache Directory: ${cacheDirectory}`);
+    }
+
+    await Pipeline.prepareAssets(assetManifestFile, assetDirectory, platform, outputDirectory, pluginManifestFile, cacheDirectory);
 }

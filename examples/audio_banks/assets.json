@@ -52,11 +52,14 @@
     "musicBanks": [
         {
             "name": "musicbank1",
-            "dir": "music/bank1"
+            "dir": "music/bank1",
+            "soundFont": "https://drive.google.com/uc?export=download&id=1t7gVlWR_HDQ17UpqrCr24VeljtL9TYEV"
         },
         {
             "name": "musicbank2",
-            "dir": "music/bank2"
+            "dir": "music/bank2",
+            "soundFont": "https://drive.google.com/uc?export=download&id=1t7gVlWR_HDQ17UpqrCr24VeljtL9TYEV",
+            "maxSampleRate": 22050
         }
     ]
 }

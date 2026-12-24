@@ -20,13 +20,13 @@ const fs = require("fs")
 const path = require("path");
 
 
-async function processN64(manifestFile, assetDirectory, outputDirectory, plugins) {
+async function processN64(manifestFile, assetDirectory, outputDirectory, plugins, cacheDirectory) {
     const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
     const includeDirectory = Util.assetIncludeDirectory(outputDirectory);
     const archive = new N64LibUltraAssetBundle(outputDirectory);
     const pipelinePath = path.normalize(path.join(__dirname, ".."));
     const environment = new Environment("n64_libultra", Environment.Architecture.Arch32, Environment.Endian.Big, archive, 
-        manifestFile, assetDirectory, outputDirectory, includeDirectory, pipelinePath);
+        manifestFile, assetDirectory, outputDirectory, includeDirectory, pipelinePath, cacheDirectory);
 
     await plugins.initialize(environment);
     const pipelineProcessor = new N64LibUltraPipelineProcessor(environment, plugins);

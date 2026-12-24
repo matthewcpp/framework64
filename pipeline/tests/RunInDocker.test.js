@@ -43,6 +43,7 @@ async function withContainerEnvironment(value, func) {
 }
 
 test("docker arguments mount the manifest, asset, output and pipeline directories", () => {
+    // without a cache directory nothing is mounted for it, and the pipeline uses a temporary directory in the container
     const args = runInDocker.dockerRunArgs("/game/examples/demo/assets.json", "/game/assets", "n64_libultra", "/game/build/assets", null);
 
     assert.deepStrictEqual(mountsOf(args), {
@@ -65,14 +66,24 @@ test("docker arguments mount the plugin manifest directory", () => {
     assert.strictEqual(args[args.length - 1], "/plugin_dir/plugins.json");
 });
 
+test("docker arguments mount the cache directory and pass it to the pipeline", () => {
+    const args = runInDocker.dockerRunArgs("/game/examples/demo/assets.json", "/game/assets", "n64_libultra", "/game/build/assets", "/game/examples/demo/pipeline/plugins.json", "/game/build/cache");
+
+    assert.strictEqual(mountsOf(args)["/cache_dir"], "/game/build/cache");
+
+    const image = args.indexOf("matthewcpp/framework64_n64_libultra");
+    assert.deepStrictEqual(args.slice(image + 1), ["node", "/opt/framework64/pipeline/RunPipeline.js", "--cache-dir", "/cache_dir", "n64_libultra", "/manifest_dir/assets.json", "/asset_dir", "/output_dir", "/plugin_dir/plugins.json"]);
+});
+
 test("relative paths are made absolute for docker", () => {
-    const args = runInDocker.dockerRunArgs("assets.json", "assets", "n64_libultra", "out", "plugins/plugins.json");
+    const args = runInDocker.dockerRunArgs("assets.json", "assets", "n64_libultra", "out", "plugins/plugins.json", "cache");
     const mounts = mountsOf(args);
 
     assert.strictEqual(mounts["/manifest_dir"], process.cwd());
     assert.strictEqual(mounts["/asset_dir"], path.resolve("assets"));
     assert.strictEqual(mounts["/output_dir"], path.resolve("out"));
     assert.strictEqual(mounts["/plugin_dir"], path.resolve("plugins"));
+    assert.strictEqual(mounts["/cache_dir"], path.resolve("cache"));
 });
 
 test("desktop and web pipelines run on the host", async () => {

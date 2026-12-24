@@ -29,11 +29,12 @@ async function prepreBuiltinAssets(folder, name, platform) {
     const gameBinDirectory = path.join(platformBuildDir,  "bin", name);
     const gameBuildDirectory = path.join(platformBuildDir, folder, name, "CMakeFiles", `${name}.dir`);
     const outputDirectory = path.join(gameBinDirectory, "assets");
+    const cacheDirectory = path.join(platformBuildDir, "cache");
 
     const pluginManifestPath = path.join(targetDirectory, "pipeline", "plugins.json");
 
     preparePlatform(platform, gameBuildDirectory, gameBinDirectory);
-    await Pipeline.prepareAssets(manifestFile, assetDirectory, platform, outputDirectory, fse.existsSync(pluginManifestPath) ? pluginManifestPath: null);
+    await Pipeline.prepareAssets(manifestFile, assetDirectory, platform, outputDirectory, fse.existsSync(pluginManifestPath) ? pluginManifestPath: null, cacheDirectory);
 }
 
 async function prepareAllBuiltinAssets(topLevelDir, platform) {

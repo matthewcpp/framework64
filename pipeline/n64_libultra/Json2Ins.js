@@ -5,6 +5,9 @@ const path = require("path");
 
 const PercussionChannel = 9;
 
+// Program of the percussion channel until a (kept) program change, it selects the bank's percussionDefault instrument
+const PercussionProgram = -1;
+
 // The synthesizer clamps the pitch ratio of a voice to just under 2.0 (MAX_RATIO in n_resample.c)
 const MaxPitchCents = 1200;
 
@@ -81,7 +84,7 @@ class Json2Ins {
         const clampedNotes = new Map();
 
         if (Object.hasOwn(bank, "percussionDefault")) {
-            channelPrograms[PercussionChannel] = bank.percussionDefault;
+            channelPrograms[PercussionChannel] = PercussionProgram;
         }
 
         for (const event of midiFile.tracks[0]) {
@@ -91,10 +94,10 @@ class Json2Ins {
 
             if (event.isNoteOn) {
                 const program = channelPrograms[event.channel];
-                const pitchCents = this._addNote(program, event.data[0], event.data[1]);
+                const pitchCents = this._addNote(program, event.data[0], event.data[1], midiPath);
 
                 if (pitchCents !== null && pitchCents > MaxPitchCents) {
-                    const instrument = this._bank.instruments[this._findInstrument(program)].name;
+                    const instrument = this._bank.instruments[this._findInstrument(program, midiPath)].name;
                     const clamped = clampedNotes.get(instrument) ?? {count: 0, maxCents: 0};
                     clamped.count += 1;
                     clamped.maxCents = Math.max(clamped.maxCents, pitchCents - MaxPitchCents);
@@ -106,7 +109,7 @@ class Json2Ins {
                 channelPrograms[event.channel] = event.data[0];
 
                 if (this._includeAllSelectedInstruments) {
-                    this._filters.instruments.add(this._findInstrument(event.data[0]));
+                    this._filters.instruments.add(this._findInstrument(event.data[0], midiPath));
                 }
             }
         }
@@ -140,8 +143,14 @@ class Json2Ins {
         };
     }
 
-    _findInstrument(program) {
+    /** Returns the index of the instrument for a program, or of the percussionDefault instrument for PercussionProgram */
+    _findInstrument(program, midiPath) {
         const bank = this._bank.bank;
+
+        // percussionDefault is an instrument index, which may be the same number as an unrelated program
+        if (program === PercussionProgram) {
+            return bank.percussionDefault;
+        }
 
         for (const instrument of bank.instruments) {
             if (instrument.program === program) {
@@ -149,16 +158,12 @@ class Json2Ins {
             }
         }
 
-        if (Object.hasOwn(bank, "percussionDefault") && bank.percussionDefault === program) {
-            return bank.percussionDefault;
-        }
-
-        throw new Error(`Instrument ${program} not present`);
+        throw new Error(`${path.basename(midiPath)}: program ${program} is not in the instrument bank`);
     }
 
     /** Marks the objects needed to play a note, returns the pitch of the note relative to the sample in cents, or null if no sound plays it */
-    _addNote(program, note, velocity) {
-        const instrumentIndex = this._findInstrument(program);
+    _addNote(program, note, velocity, midiPath) {
+        const instrumentIndex = this._findInstrument(program, midiPath);
         const instrument = this._bank.instruments[instrumentIndex];
 
         // the first sound whose keymap accepts the note is the one that will be played

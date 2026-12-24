@@ -19,18 +19,18 @@ const fs = require("fs")
 const path = require("path");
 
 /** The desktop pipeline is shared with the web pipeline, this function simply creates the environment and calls the shared processing function. */
-async function processDesktop(manifestFile, assetDirectory, outputDirectory, plugins) {
-    runPipelineProcessor(manifestFile, assetDirectory, outputDirectory, plugins, "desktop", Environment.Architecture.Arch64);
+async function processDesktop(manifestFile, assetDirectory, outputDirectory, plugins, cacheDirectory) {
+    await runPipelineProcessor(manifestFile, assetDirectory, outputDirectory, plugins, cacheDirectory, "desktop", Environment.Architecture.Arch64);
 }
 
-async function runPipelineProcessor(manifestFile, assetDirectory, outputDirectory, plugins, platform, arch) {
+async function runPipelineProcessor(manifestFile, assetDirectory, outputDirectory, plugins, cacheDirectory, platform, arch) {
     const manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
     const includeDirectory = Util.assetIncludeDirectory(outputDirectory);
     const bundle = new DesktopAssetBundle(outputDirectory);
 
     const pipelinePath = path.normalize(path.join(__dirname, ".."));
     const environment = new Environment(platform, arch, Environment.Endian.Little, 
-        bundle, manifestFile, assetDirectory, outputDirectory, includeDirectory, pipelinePath);
+        bundle, manifestFile, assetDirectory, outputDirectory, includeDirectory, pipelinePath, cacheDirectory);
 
     await plugins.initialize(environment);
     const desktopPipelineProcessor = new DesktopPipelineProcessor(environment, plugins);

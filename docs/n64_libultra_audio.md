@@ -5,7 +5,7 @@ This document records how we decided to retire the
 Docker image) and fold its work into the n64_libultra pipeline. It covers what we investigated, what we
 found, and what we decided along the way. It is updated at the end of each phase.
 
-Status: **Phase 0 and Phase 1 complete. Intended changes 1–5 complete. Retiring the container repo is pending. Phase 3 (runtime fixes) complete. Phase 4 (SoundFont instrument banks) planned, not started. Open follow-ups: Step 3b (reclaim audio memory) and retiring the container repo.**
+Status: **Phase 0 and Phase 1 complete. Intended changes 1–5 complete. Retiring the container repo is pending. Phase 3 (runtime fixes) complete. Phase 4 (SoundFont instrument banks) steps 1–6 complete, and step 7 (listening and tuning) done for the `audio_banks` songs. Open follow-ups: Step 3b (reclaim audio memory, including more sequence voices), GS drum kit selection, layer loudness compensation, desktop SoundFont rendering, and retiring the container repo.**
 
 ## Background: the original architecture
 
@@ -307,13 +307,13 @@ drum kit):
 |---|---|
 | Manifest | Optional `"soundFont": "<path or URL>"` on each `musicBanks` entry. A value starting with `http://` or `https://` is a URL; anything else is a path **relative to the asset directory**, which is already mounted in the container. |
 | Default | Without `soundFont`, the N64 General MIDI bank is used, unchanged. Existing games and the legacy reference tests are unaffected. |
-| URL downloads | Raw `.sf2` only, no archives. No hash checking. Cached as `<cacheDirectory>/soundfonts/<url-hash>-<name>.sf2`, and never downloaded again until the cache is deleted. Downloaded inside the container with Node's built-in `fetch` (Node 24). |
+| URL downloads | Raw `.sf2` only, no archives. No hash checking. Cached as `<cacheDirectory>/soundfonts/<url-hash>-<name>.sf2`, or `<url-hash>.sf2` when the URL has no `.sf2` file name (Google Drive links), and never downloaded again until the cache is deleted. Downloaded inside the container with Node's built-in `fetch` (Node 24). |
 | Cache directory | `prepareAssets` takes a new, optional `cacheDirectory` parameter, exposed as `Environment.cacheDirectory`. Callers that know the platform build directory pass `build_<platform>/cache`. Without it, the pipeline uses a temp directory, so URLs still work but are downloaded on every run. |
 | Encoded-sample cache | Yes. VADPCM `.aifc` files are cached in `<cacheDirectory>/soundfont_samples`, so `tabledesign`/`vadpcm_enc` (slow under emulation) run once per sample. |
 | GM layout | v1 assumes a GM-layout SoundFont: bank 0 preset `p` is program `p`, and bank 128 preset 0 is the drum kit. No program remapping in v1. |
 | Missing presets | A program (or the drum kit) that the SoundFont doesn't define **fails the build**, naming the song and program, consistent with intended change 4. The lookup is a separate function, so a "nearest preset" fallback (option 3 in the discussion) can be added later. |
 | Layering | **Stereo pairs are mixed to mono** offline. Other overlapping layers are reduced to the **most prominent zone** (lowest attenuation, then widest range), with a per-bank warning. The kept zone's pan is the average of the merged layers' pans, so "Stereo Strings" stays centred. |
-| Encode rate | Chosen per sample: `min(source rate, pitch-limit rate, maxSampleRate)`. The pitch-limit rate keeps the zone's highest key under the 2× limit. `maxSampleRate` is an optional per-bank setting with no default cap. |
+| Encode rate | **Revised during step 4:** `min(source rate, maxSampleRate)`, where `maxSampleRate` is an optional per-bank setting that **defaults to the output rate (32000)**. Rates are never lowered for the pitch limit; notes above it clamp flat, with the existing warning. The original plan computed the pitch limit from every zone's full key range. That would have cut about 20% of GeneralUser's GM samples, 103 of them below half their rate (`Trumpet-B5` 44.1 kHz → 7.2 kHz), because zones usually stretch up to key 127. With the 32 kHz cap, none of the 4,696 notes in the 8 example songs clamp; without any cap, 144 Orchestral Harp notes clamp, by up to 3.7 semitones. The cap also anti-aliases (the synthesizer can't reproduce anything above 16 kHz) and saves ROM. |
 | Fidelity in v1 | **Core only:** key and velocity ranges, root key and tuning (`overridingRootKey`, `coarseTune`, `fineTune`, `pitchCorrection`), `scaleTuning`, loops (`sampleModes`, with the loop and address offset generators), `initialAttenuation`, `pan`, and the volume envelope. Everything else is ignored. LFOs, filters and the bend-range modulator are areas to explore later, see below. |
 | SF2 reader | Our own, in `pipeline/n64_libultra`, with no npm dependency. (The npm registry is also blocked from the assistant's sandbox.) |
 | Budget | v1 reports sizes only: `.ctl` (RAM) and `.tbl` (ROM) per bank and per instrument, with a warning when `.ctl` exceeds 64 KB. Nothing is dropped automatically. |
@@ -344,83 +344,356 @@ drum kit):
 and instruments with their zones and generators, plus sample headers. Sample PCM is read lazily from the `smpl` offset,
 so a 148 MB file isn't copied around.
 
-**Zone flattening (`Sf2Bank.js`):** for each preset, every preset zone is intersected with every instrument zone of
-its instrument. Generators combine per the SF2 spec: instrument values are absolute (global zone, then local), preset
-values are *added* (global zone, then local), and key and velocity ranges intersect. This produces a list of
-candidate sounds, each with a key range, velocity range and sample.
-- **Stereo:** a left zone and its linked right zone become one sound that mixes both samples, provided they have the same
-  rate and length. Otherwise only the left sample is kept, with a warning.
-- **Layers:** the key/velocity plane is split into rectangles at every range boundary. For each rectangle, the most
-  prominent candidate is kept and its pan is averaged as described above. Adjacent rectangles with the same result are
-  merged back together. This guarantees **sorted, non-overlapping** keymaps, which `__n_lookupSoundQuick`'s binary
-  search requires.
-- **`scaleTuning` ≠ 100:** the zone is split into one keymap per key, with `keyBase` and detune computed so that key
-  plays at the pitch the SF2 asks for.
-- **Validation:** `keyBase` 0–127, `detune` within ±50, the sort and overlap check, and the per-key pitch limit
-  (warned about, as today).
+**Bank conversion (`Sf2Bank.js`):** see step 4 for the implemented details.
+- **Zone flattening:** for each preset, every preset zone is intersected with every instrument zone of its
+  instrument. Generators combine per the SF2 spec: instrument values are absolute (global zone, then local), preset
+  values are *added* (global zone, then local), and key and velocity ranges intersect.
+- **Layout:** the keyboard is split into **key columns** at every zone boundary, and each column into velocity layers.
+  Each cell keeps one sound: stereo pairs are mixed, then the most prominent layer is chosen and the pans are averaged.
+  Adjacent cells and columns that play the same way are merged.
+- **`scaleTuning` ≠ 100:** the column is split into one keymap per key.
 
-**Keymaps and encode rate:** for an encode rate `R'`, root key `K` and fine tune `F` cents (with `pitchCorrection`,
-`coarseTune` and `fineTune` folded into `F`):
+**Keymaps:** for an encode rate `R'`, root key `K` and tuning `F` cents (`pitchCorrection`, `coarseTune` and
+`fineTune` folded together):
 - `c = F + 1200 × log2(R' / 32000)`;
 - `keyBase = K − round(c / 100)` and `detune = round(c − 100 × round(c / 100))`.
 
-`R'` is the minimum of the source rate, `maxSampleRate`, and `2 × 32000 × 2^((K − keyMax) / 12)`, where `keyMax` is
-taken over **every** zone in the SoundFont that uses the sample, not just the filtered ones. That keeps the cache key
-deterministic.
-
-**Envelope, volume and pan** (unchanged from the earlier proposal):
-- `attackTime = delay + attack`, `decayTime = hold + decay`, and `releaseTime = release`, all converted from timecents
-  to µs;
+**Envelope, volume and pan:**
+- `attackTime = delay + attack`;
+- `decayTime = hold + decay × sustain / 1000`, because the SF2 decay time is for a 100 dB change;
+- `releaseTime = release`;
+- all times are converted from timecents to µs, and key-scaled hold and decay are evaluated at each key range's middle
+  key;
 - `decayVolume = 127 × 10^(−sustain / 200)`;
-- `sampleVolume` comes from `initialAttenuation`, starting from the spec formula `10^(−cB / 200)` and adjusted by ear
-  if needed;
+- `sampleVolume = 127 × 10^(−0.4 × initialAttenuation / 200)`. The 0.4 scale is EMU and FluidSynth behaviour; see
+  *Instrument balance* in step 6;
 - `samplePan` maps −500…500 onto 0–127, with 64 as centre.
 
-**Sample extraction:**
-- `AiffWriter.js` writes mono 16-bit AIFF from PCM, with `MARK` plus an `INST` sustain loop for looped zones.
-- Resampling to `R'` goes through ffmpeg, scaling the loop points by `R' / R`.
-- Stereo pairs are mixed before resampling.
-- Step 5 starts by checking how `vadpcm_enc` reads AIFF loops and aligns them to 16-sample frames (`-l`), and whether
-  the encoded loop points need adjusting.
-
-**Encoded-sample cache:** keyed by the SoundFont's identity (its URL, or its path, size and mtime), the sample index or
-indices, `R'`, the loop points and the pipeline's cache version. Entries are written atomically (to a temp file, then
-renamed), so two music banks, or an interrupted build, can't leave a half-written file.
+**Sample extraction and the encoded-sample cache:** see step 5.
 
 ### Steps
-1. **Cache directory plumbing:**
-   - `prepareAssets(..., cacheDirectory)` and `Environment.cacheDirectory`, with every platform's `Process.js` passing
-     it through;
-   - `RunInDocker` mounts it at `/cache_dir` and passes `--cache-dir` to `RunPipeline.js`;
-   - `PrepareBuiltinAssets.js` and `PrepareGameAssets.js` pass `build_<platform>/cache`;
-   - `RunPipeline.js` gets an optional `--cache-dir`; the other callers pass nothing.
-2. **SoundFont source:** `SoundFontSource.js` resolves paths and downloads URLs into the cache, with the `sfbk` check
-   and the Google Drive handling.
-3. **SF2 reader:** `Sf2File.js`, plus a synthetic SF2 writer for the tests.
-4. **Bank conversion:** `Sf2Bank.js` (flattening, stereo, layers, `scaleTuning`, keymaps, encode rate, envelopes,
-   sorting and validation, missing-preset failure), with unit tests on synthetic SoundFonts.
-5. **Sample extraction:** `AiffWriter.js`, resampling with loop scaling, VADPCM encoding, and the encoded-sample
-   cache. This step starts with the `vadpcm_enc` loop experiment.
-6. **Integration:**
-   - the `soundFont` option in `buildMusicBank` and `MusicBankProcessor`, and the size report;
-   - `audio_banks` switches both music banks to the GeneralUser URL;
-   - `Pipeline.test.js` uses a copy of the manifest with `soundFont` removed, so it keeps checking the GM path. An SF2
-     variant runs only when `FW64_TEST_SOUNDFONT` is set;
-   - the desktop pipeline ignores `soundFont`.
-7. **Listening and tuning:** A/B `erudnext 7` and the other songs on an emulator and hardware, against a SoundFont
-   player using GeneralUser. Adjust the attenuation curve and layer choice if needed; record the results here.
+1. **Cache directory plumbing.** *Status: complete. The user verified it: `prepare_example_assets` for `audio_banks`
+   on desktop and n64_libultra, and `scripts/n64_libultra/check_audio.sh` (the tool checks plus every pipeline test
+   in the container, including the temporary cache fallback in `Pipeline.test.js`).*
+   - `prepareAssets(manifestFile, assetDirectory, platform, outputDirectory, pluginManifest, cacheDirectory = null)`
+     creates the directory if needed.
+   - Without a cache directory, a `tmp` directory is used for the run and removed afterwards, so
+     `Environment.cacheDirectory` is always valid.
+   - Every platform's process function passes it to `Environment`. `processDesktop` and `processWeb` now `await`
+     the shared desktop processor. Before this change they returned before processing finished, which lost errors and
+     would also have removed the temporary cache mid-run.
+   - `RunInDocker` creates the directory on the host, mounts it at `/cache_dir` and passes `--cache-dir /cache_dir`
+     to `RunPipeline.js`. Without a cache directory, the docker arguments are unchanged.
+   - `PrepareBuiltinAssets.js`, `PrepareGameAssets.js` and `examples/media/PrepareMediaDir.js` pass
+     `build_<platform>/cache`. `RunPipeline.js` (the data link service) takes an optional `--cache-dir`, and
+     `Pipeline.test.js` passes nothing, so it uses the temporary fallback.
+   - Tests: `RunInDocker.test.js` covers the cache mount, the argument order, and resolving relative paths.
+2. **SoundFont source.** *Status: complete. The unit tests pass on the host. The user verified the real download in
+   the n64_libultra container: the `drive.google.com/uc?export=download&id=...` link for GeneralUser GS downloaded
+   into `build_n64_libultra/cache/soundfonts/` without errors. Google Drive didn't serve its warning page for this
+   31 MB file, so the plain `uc` link can be used in manifests.*
+   - `SoundFontSource.resolve(soundFont, assetDirectory, cacheDirectory, {fetch})` returns a local `.sf2` path.
+   - **Paths:** a value that isn't a URL is joined to the asset directory. The build fails if the file is missing.
+   - **URLs:** a cached file is reused without contacting the URL. Otherwise the file is downloaded with `fetch`,
+     streamed to `<destination>.download-<pid>`, checked, then renamed into place. A failed or invalid download leaves
+     nothing in the cache.
+   - **Header check:** every SoundFont, local or downloaded, must start with `RIFF....sfbk`. An HTML response gets an
+     error suggesting the `drive.usercontent.google.com/download?id=...&export=download&confirm=t` link form. The
+     pipeline doesn't rewrite links itself.
+   - **Cache file names:** a 16-character SHA-256 prefix of the URL, plus the URL's file name when it ends in `.sf2`.
+   - **Tests:** `SoundFontSource.test.js`, using a fake `fetch`. Not yet called by `buildMusicBank`; that's step 6.
+3. **SF2 reader.** *Status: complete. The unit tests pass on the host, and the real-SoundFont test passes with
+   both GeneralUser GS and FluidR3_GM2-2 (each loads in about 30 ms). The user verified all 15 `Sf2File.test.js`
+   tests in the n64_libultra container with `FW64_TEST_SOUNDFONT` set to GeneralUser GS.*
+   - `Sf2File.load(path)` reads `INFO` and `pdta` into memory. For `sdta/smpl` it records only the offset and length.
+     `readSamples(sample)` reads one sample's 16-bit points from the file into an `Int16Array`. `sm24` is ignored.
+   - It returns `info` (version, name, copyright, comment, engineer), plus:
+     - `presets`: `{name, bank, program, globalZone, zones}`;
+     - `instruments`: `{name, globalZone, zones}`;
+     - `samples`: each header as stored in the file.
+   - A zone is `{generators, keyRange, velRange}`. `generators` is a `Map` from operator to amount: signed, except
+     that `instrument`/`sampleID` are indices and the ranges are `{lo, hi}`. Generators are **not** combined; that's
+     step 4. Modulator chunks are size-checked and ignored.
+   - **Global zones** follow the spec: only the first zone can be global, when it lacks the terminal generator
+     (`instrument` or `sampleID`). Later zones without one are ignored, and so are generators after the terminal
+     generator.
+   - **Errors:**
+     - files that aren't SF2;
+     - SF3 (version 3), and other versions that aren't 2.x;
+     - missing chunks;
+     - chunk sizes that aren't a multiple of their record size;
+     - zone or generator indices that decrease or don't match the file;
+     - zones referring to instruments or samples that don't exist;
+     - sample ranges outside `smpl`.
+     ROM samples fail only if they're read.
+   - Exports `Generator` (operator names) and `SampleType`.
+   - Tests: `Sf2File.test.js`, using the in-memory builder `tests/n64_libultra/Sf2Writer.js`. With
+     `FW64_TEST_SOUNDFONT` set, it also checks a real General MIDI SoundFont. For GeneralUser GS 1.471 that includes
+     its known counts and preset names.
+4. **Bank conversion.** *Status: complete. The unit tests pass on the host, and the real-SoundFont tests pass with
+   both GeneralUser GS and FluidR3_GM2-2. The user verified it in the n64_libultra container:
+   `scripts/n64_libultra/check_audio.sh` (including the GM `Json2Ins` reference tests, which show the percussion fix
+   leaves GM output unchanged), and `Sf2Bank.test.js` plus `Sf2File.test.js` with `FW64_TEST_SOUNDFONT` set to
+   GeneralUser GS.*
+   - `Sf2Bank.convert(sf2, {outputRate, maxSampleRate})` returns `{bank, samples, warnings}`.
+     - `bank` is bank JSON in the `n64_gm.json` format, so `Json2Ins` uses it unchanged; `bank.sampleRate` is the
+       output rate, so nothing is retuned.
+     - Each sound's `use` is a virtual file name: `sf<sample>[_<linked>]_r<rate>[_loop][_o<hash>].aifc`.
+     - `samples` maps each name to `{sample, linkedSample, linkedStart, start, end, loop, sourceRate, encodeRate}`,
+       which step 5 extracts. Points are positions in the SoundFont's sample data.
+   - **Presets:**
+     - Bank 0 programs become instruments `p<program>_<name>`, and bank 128 preset 0 becomes `drums_<name>`
+       (`percussionDefault`). Other banks are ignored.
+     - Duplicates get a warning and only the first is used.
+     - A program the SoundFont lacks fails in `Json2Ins`, naming the song.
+   - **Generators:**
+     - instrument defaults, overridden by the instrument's global zone, then its local zone;
+     - preset values (global, then local) are added;
+     - instrument-only generators are ignored at preset level;
+     - values are clamped to the spec ranges.
+   - **Layout:** key columns at every zone boundary, each with velocity layers. Within a cell:
+     - linked L/R samples with the same rate, length and relative loop are mixed;
+     - then the lowest-attenuation layer is kept, with ties going to the larger zone, then file order;
+     - the pan is the average of every layer in the cell.
+     Adjacent cells and columns that play the same way (compared by content, not by zone) are merged. A column
+     containing a `scaleTuning` ≠ 100 layer is split into one keymap per key, for **all** of its layers, so every
+     layer in a column keeps the same key range.
+   - **`keyBase`** may be 0–**255**: it's a `u8`, and both sequence players compute `(key − keyBase) × 100` as an
+     `int`. FluidR3's Gun Shot needs 128. Values outside that range are clamped, with a warning.
+   - **Loops:** `sampleModes` 1 and 3 loop (3 is played as 1). An invalid loop plays one-shot, with a warning. Address
+     offsets are applied, and add a hash to the sample name.
+   - **Warnings:**
+     - one per preset that reduced layers;
+     - one per preset with stereo samples that couldn't be paired: FluidR3's synth saws have L/R loops 2 points apart,
+       so they're played as separate layers and reduced to one, centred;
+     - invalid loops and ranges.
+   - `Sf2Bank.lookupSound` is a port of `__n_lookupSoundQuick`. The tests check, for every instrument, every
+     key/velocity pair against a brute-force scan, including the real SoundFonts.
+   - **`Json2Ins` percussion fix:** channel 10 now starts on a percussion marker that selects `percussionDefault`.
+     Previously it reused the drum kit's *instrument index* as a program number, which only worked because the GM
+     bank's kit is at index 128. A missing program's error now names the song.
+   - **Results:**
+
+     | | GeneralUser GS | FluidR3_GM2-2 |
+     |---|---|---|
+     | Full conversion | ~35 ms; 4,350 sounds, 865 envelopes, 707 samples, 71 warnings (68 layer reductions, 3 invalid loops) | ~35 ms; 7,616 sounds, 845 samples, 55 warnings |
+     | Clamped notes in the example songs | 0 | 2 in `runnyeye` (Slow Strings, up to 1 semitone flat) |
+
+     After `Json2Ins` filtering with GeneralUser, the estimated `.tbl` sizes are:
+
+     | Bank | Instruments | Sounds | Samples | `.tbl` | GM `.tbl` |
+     |---|---|---|---|---|---|
+     | `musicbank1` | 15 | 122 | 65 | ~1.45 MB | 641 KB |
+     | `musicbank2` | 18 | 57 | 37 | ~620 KB | 288 KB |
+     | `bomb_omb_music` | 8 | 49 | 41 | ~690 KB | 400 KB |
+   - **Tests:**
+     - `Sf2Bank.test.js` (19 synthetic tests, plus 2 with `FW64_TEST_SOUNDFONT`);
+     - three `Json2Ins.test.js` tests for the percussion fix that run without the GM bank. The drum kit test fails
+       without the fix.
+5. **Sample extraction.** *Status: complete. The host tests pass, and the user verified it in the n64_libultra
+   container with `scripts/n64_libultra/check_audio.sh`, including the real VADPCM encode test. The 726-point loop
+   was stretched to 1,452, the 1,024-point loop kept, and the one-shot has no loop.*
+   - **`vadpcm_enc` loop experiment** (`scripts/n64_libultra/vadpcm_loop_experiment.sh`, run by the user in the
+     container). It encodes synthetic AIFFs with seamless loops and reports the results:
+     - **loop points are kept exactly**, with no frame alignment (1001–2001 stays 1001–2001);
+     - the loop state is the 16-point frame containing the loop start;
+     - **the loop count is always `0xFFFFFFFF`** (forever);
+     - **seams are within ADPCM noise**: about ±25 for normal loops, about ±120 for a 30-point loop;
+     - **loops shorter than 800 points are repeated** up to at least 800 by default (100 → 800, 726 → 1452; `-l 16`
+       turns this off). This is kept: the manual allows at most two loop crossings per audio frame, and at 32 kHz,
+       60 fps and up to 2× pitch a frame reads about 1,070 source points;
+     - **`SSND` size:** when the number of 9-byte frames is odd, `vadpcm_enc` includes the chunk's pad byte in the
+       `SSND` size. So `Aifc.soundData`, and the `.tbl` data, has one extra byte. That matches the `ic.exe`
+       references (the GM and SFX banks are byte-identical), and the byte after the last frame is never decoded.
+       The `-t` sizes in the experiment (1,738 = 193 × 9 + 1 and 1,144 = 127 × 9 + 1) are this padding. They were
+       first misread as an 8-byte length bug, until the container encode test showed the padding.
+     - **`-t`** truncates after the frame following the loop end. The pipeline doesn't use it and truncates looped
+       samples itself (see the resampler), which gives the same length and keeps the point data under its control;
+     - `vadpcm_dec` writes big-endian points.
+   - **`Resampler.js`:** a Kaiser-windowed sinc (β 8, 16 zero crossings, cutoff 0.95 × the lower Nyquist frequency),
+     using a 512-phase table.
+     - **Loops:** a looped sample's points from the output loop start `s' = ceil(start × ratio)` onwards are
+       interpolated from the source loop's periodic extension, so the output loop is **exactly periodic and seamless**.
+       The ratio must give a whole number of loop points.
+     - **Truncation:** looped output stops one frame after the frame containing the loop end, filled with the
+       repeating loop. That part is never played.
+     - **Quality:** a 1 kHz sine at 44.1 → 32 kHz is within about 1 LSB, a 20 kHz tone is removed (peak 1), and one
+       second of 44.1 kHz audio takes about 13 ms.
+   - **`Sf2Bank` exact loop rates:** a looped sample that is resampled is encoded at `R'' = R × L'/L`, where
+     `L' = max(2, round(L × R'/R))`, so its loop is a whole number of points. The keymap is tuned from `R''`, which
+     may be fractional: for example 1000 points at 44.1 kHz give L' = 726 and R'' = 32016.6 Hz. The virtual name keeps
+     `_r<R'>`.
+   - **`Sf2File.readPoints(start, end)`** reads any range of the sample data, for address offsets and linked samples.
+   - **`AiffWriter.js`:** mono 16-bit AIFF with `COMM` (the rate as an 80-bit extended value, rounded to an integer;
+     the header rate isn't used downstream), plus `MARK` and an `INST` forward sustain loop, and `SSND`.
+   - **`Sf2Samples.js`:**
+     - `preparePoints` reads the points, mixes stereo pairs as `(l + r) / 2`, and resamples or truncates.
+     - `encode` writes the AIFF, runs `tabledesign` and `vadpcm_enc` (default `-l`), and checks the AIFC loop: the
+       same start, and a length that is a whole number of repeats.
+     - `extract(sf2, samples, names, destDirectory, {cacheDirectory, soundFontKey, encode})` copies each sample from
+       `<cacheDirectory>/soundfont_samples/<soundFontKey>/v<CacheVersion>/<name>`, encoding it first if it isn't
+       cached. It encodes in a temporary directory inside the cache, then renames the file into place, so a failed
+       encode leaves nothing behind. It returns `{encoded, cached}`.
+     - `soundFontKey(filePath)` hashes the absolute path, size and mtime.
+     - `CacheVersion` must be bumped whenever the encode output changes.
+   - **Tests:**
+     - `Resampler.test.js`: accuracy, anti-aliasing, exact periodicity and seams, short loops, clipping;
+     - `AiffWriter.test.js`: the chunk layout, 80-bit rates and loop markers;
+     - `Sf2Samples.test.js`: mixing, resampling, cache hits and misses, failed encodes, the SoundFont key, and a
+       container-only real encode that checks the loop points, including the 800-point stretch;
+     - a new `Sf2Bank.test.js` test for `R''`.
+6. **Integration.** *Status: implemented 2026-12-24. The host tests pass. The user built and listened to the
+   `audio_banks` ROM: `erudnext 7` sounds close to VLC and GarageBand, and after the attenuation and release fixes
+   below, the other songs are in the ballpark of VLC and `gfaydark` is much improved. The user then ran
+   `scripts/n64_libultra/check_audio.sh` and the `Pipeline.test.js` SoundFont test in the container, including after
+   the report file change, and both pass.*
+   - **Manifest:** `musicBanks` entries take two optional fields.
+     - `soundFont`: a URL, or a path relative to the asset directory.
+     - `maxSampleRate`: a positive integer, defaulting to the output rate. It's only valid with `soundFont`; without
+       it, it gets a warning and is ignored.
+
+     Without `soundFont`, the N64 GM bank is used, unchanged. The desktop pipeline ignores both fields.
+     ```json
+     {"name": "musicbank2", "dir": "music/bank2",
+      "soundFont": "https://drive.google.com/uc?export=download&id=1t7gVlWR_HDQ17UpqrCr24VeljtL9TYEV",
+      "maxSampleRate": 22050}
+     ```
+   - **`MusicBankProcessor`** resolves the SoundFont with `SoundFontSource` (downloading into the cache directory),
+     validates `maxSampleRate`, and only looks for the GM bank when no SoundFont is used.
+   - **`AudioBankBuilder`:**
+     - **`buildInstrumentBank`** is the instrument half of `buildMusicBank`, so the SoundFont path can be tested on the
+       host. With `options.soundFont = {path, cacheDirectory, maxSampleRate, encode}` it runs `Sf2Bank.convert`, then
+       `Json2Ins` filtering, then `Sf2Samples.extract` for the `use` files of the written `.ins`, then `BankCompiler`.
+     - **Warnings:** only the SoundFont warnings of instruments in the bank are printed, plus bank-wide ones such as
+       duplicate presets. `Sf2Bank.convert` returns `warningsByInstrument` for this.
+     - **Report file** (requested by the user): the builder returns the size report and the warnings (`report`,
+       `warnings`) instead of printing them. `MusicBankProcessor` writes them to `<outputDirectory>/<bank>.report.txt`,
+       next to the `.musicbank` and `.instrumentbank` files, and prints one summary line:
+       `Music bank musicbank1: .tbl 1.42 MB, 2 warnings, report: …/musicbank1.report.txt`.
+       - The file lists the instrument source (the SoundFont, or the N64 General MIDI bank), the size report, and
+         the warnings: SoundFont conversion warnings for the bank's instruments, `Json2Ins` pitch-limit warnings, and
+         a warning when the `.ctl` exceeds 64 KB.
+       - It isn't added to the asset bundle, so it never reaches the ROM.
+       - Manifest problems, such as `maxSampleRate` without `soundFont`, and the sample encoding notice still go to
+         the build output.
+     - **Size report**, for every music bank, GM included (`bankSizeReport`, also returned as `report`). For example:
+       `Music bank musicbank1: .ctl 9.4 KB (RAM), .tbl 1.42 MB (ROM); 15 instruments, 122 sounds, 65 samples (0 encoded, 65 cached)`.
+       It's followed by each instrument's sample data, largest first (shared samples count for each instrument).
+   - **`Sf2Samples.extract`** prints `Encoding SoundFont samples, which are cached for later builds...` before its
+     first encode.
+   - **`audio_banks`:** both music banks use the GeneralUser URL.
+     - `musicbank1` (`erudnext 7`) uses the default 32 kHz cap.
+     - `musicbank2` sets `maxSampleRate` to 22050, at the user's request, so both rate paths are exercised and step 7
+       can compare quality and size.
+     - The banks don't share encoded samples, because the rate is part of the sample name.
+   - **Instrument balance (found by listening, 2026-12-24).** The first ROM sounded clear and bright, and
+     `erudnext 7` was close to VLC and GarageBand. But `gfaydark` sounded like the wrong instruments at the right
+     pitch.
+     - **Not a lookup bug.** A diagnostic built both banks from GeneralUser with a fake encoder that stores each
+       sample's name in its data. It replayed every note of every song (2,852) through a port of the runtime's binary
+       search over the compiled `.ctl`, and every note reached the sample the converter intended; none was silent.
+       Loop-seam continuity (647 of 694 looped samples) confirms the sample data is read from the right offsets.
+     - **`erudnext 7` only plays two instruments,** the harp (channel 6) and the goblin sound (channel 11). Its other
+       program changes are on silent channels. `gfaydark` is the first song to exercise the piano, the strings
+       (channels 2/3, 303 of its 647 notes) and four brass instruments.
+     - **Cause: the attenuation scale.** With the spec formula, GeneralUser's strings came out at volume 23 (about
+       −15 dB) against 127 for trumpet, trombone and tuba, so the brass covered the string melody. The old GM bank
+       has every instrument and sound for these parts at volume 127 (its balance is in the sample levels), which is
+       why `gfaydark` sounded close to VLC on the old path.
+     - **Fix:** `Sf2Bank.AttenuationScale = 0.4` is applied to `initialAttenuation` (not to the sustain level).
+       - The EMU sound cards the SF2 format was made for apply only 0.4 of the attenuation, and so does FluidSynth,
+         which renders MIDI in VLC.
+       - Most GM SoundFonts were balanced by ear on such players, so this is a player convention, not a property of
+         GeneralUser, and it applies to every SoundFont. A SoundFont balanced on a player that follows the spec exactly
+         would need 1; that could become a per-bank option if one is ever used.
+       - Strings go from 23 to 64, horns from 101 to 116, and the piano from 90–127 to 111–127.
+       - Volume is in the `.ctl`, so the encoded-sample cache stays valid.
+     - **Drum kit:** `gfaydark` also selects GS kit 48 ("Orchestral") on channel 10. Its 30 timpani hits (keys 49,
+       52, 53) play GeneralUser's Standard kit cymbals instead, as they did on the old GM path. See *Follow-ups*.
+     - **Result (user listening):** all six `audio_banks` songs except `gfaydark` were then "within the ballpark" of
+       VLC, and `gfaydark` improved but seemed to be missing instruments, notably the French horn.
+   - **Dropped notes (2026-12-24).**
+     - **Cause:** the compact sequence player has 24 voices (`NU_AU_SEQ_VOICE_MAX`) and never steals one.
+       `__n_mapVoice` takes a voice from a free list, and when it's empty the note is silently dropped
+       (`ALFlagFailIf(!vstate, …)` in `n_csplayer.c`).
+     - **How long a voice is held:** it's only freed by the `AL_NOTE_END_EVT` that `__n_seqpReleaseVoice` posts when
+       its release ends. Nothing frees it when a one-shot sample runs out. The sustain pedal holds voices until
+       pedal-up, then the release runs.
+     - **Why GeneralUser makes it worse:** its releases were designed for players with many voices (FluidSynth has
+       256), and are much longer than the N64 GM bank's: strings 1.5 s against 0.2 s, piano 1.0 s against 0.4 s,
+       and the crash cymbal 48.5 s for a sample of about 3 s.
+     - **Simulation:** a voice-pool simulation (`/tmp`, not committed) replays each song with real timing, the pedal,
+       and each sound's release, following the libnaudio rules above. In `gfaydark`, the N64 GM bank drops about 150
+       of 617 notes (11 horn notes). GeneralUser as first converted dropped about 470 of 647, including **34 of the
+       38 horn notes**, which matches what the user heard. 48 voices would drop about 30 with GM, but still about 320
+       with GeneralUser's releases, so release length is the main lever.
+     - **Fixes in `Sf2Bank`:**
+       - **One-shot releases** are limited to the time the sample plays at its lowest key (pitch ratio clamped at 2).
+         The voice is silent after that anyway, so there's no audible cost.
+       - **All releases** are limited to `maxReleaseTime`, `DefaultMaxReleaseTime = 0.25` s. Like the 32 kHz output
+         rate, **this is a limit of the N64's 24 non-stealing voices, not of a SoundFont**. The N64 GM bank uses
+         0.2–0.4 s. A sparse song can afford more, so it's a per-bank manifest option.
+     - **Effect:**
+       - `gfaydark` models at about 178 dropped notes (18 horn notes), close to the GM bank;
+       - `erudnext 7` at 69, against 66 for GM;
+       - `runnyeye` and `wakening` drop none, and `freportn 5` drops 7.
+       - `qeynos6` still drops about 220 of 343. Its harp holds the sustain pedal for most of the song, which fills
+         the voices on the GM bank too; the dropped notes are hidden by the ringing harp.
+     - **Manifest:** `maxReleaseTime` (seconds, a positive number, only with `soundFont`), validated by
+       `MusicBankProcessor` and passed through `buildInstrumentBank`.
+     - **Result (user listening, 2026-12-24):** the release limits "definitely moved the needle" for `gfaydark`.
+       Remaining levers, if needed: more sequence voices (see *Follow-ups*), a lower `maxReleaseTime` for that bank,
+       layer loudness compensation for the strings (see *Areas to explore*), and GS drum kit selection for its timpani.
+   - **Tests:**
+     - `SoundFontMusicBank.test.js` (host): uses a synthetic SF2 and a fake encoder that writes AIFC files of the
+       right size. It covers instrument filtering, the warning filter, cache reuse with identical output,
+       `maxSampleRate`, the size report, and the processor's option validation.
+     - `Pipeline.test.js` (container): the GM test now uses a copy of the manifest with `soundFont` and
+       `maxSampleRate` removed, so it never downloads. A new test, which also needs `FW64_TEST_SOUNDFONT`, builds both
+       banks from that file through the whole pipeline with a cache directory, then rebuilds them directly. It checks
+       that the rebuild reads every sample from the cache and produces an identical `.ctl`/`.tbl`, that rates respect
+       the cap, and that the song headers are unchanged.
+7. **Listening and tuning.** *Status: done for the `audio_banks` songs (2026-12-24). The user compared all six songs
+   with VLC and GarageBand, and they all sound "really good".* The tuning is the attenuation scale and the release
+   limits, recorded under step 6. Layer loudness compensation was explained and deferred (see *Areas to explore*).
 
 ### Areas to explore if it doesn't sound right
 In rough order of expected benefit:
-1. **Bake a static low-pass** at `initialFilterFc` into each sample with ffmpeg. This is the biggest gap for piano,
+1. **Layer loudness compensation.** When overlapping layers are reduced to one, give the kept layer their combined
+   loudness, capped at 127: the amplitude sum for the same sample, the power sum for different samples. GeneralUser's
+   "Stereo Strings" are two layered string instruments, and FluidSynth plays both, so keeping one loses about 3–6 dB.
+   This is the first thing to try if the strings are still quiet after the 0.4 attenuation scale.
+2. **Bake a static low-pass** at `initialFilterFc` into each sample with ffmpeg. This is the biggest gap for piano,
    brass and drums.
-2. **Map LFOs** onto libultra's per-instrument vibrato and tremolo.
-3. **Read the bend-range modulator** (pitch wheel sensitivity), instead of assuming 200 cents.
-4. **Mix overlapping layers** offline, instead of keeping one.
-5. **Fall back to the nearest preset** for programs the SoundFont doesn't define.
-6. **Enforce a size budget,** by lowering rates or dropping velocity layers to fit.
+3. **Map LFOs** onto libultra's per-instrument vibrato and tremolo.
+4. **Read the bend-range modulator** (pitch wheel sensitivity), instead of assuming 200 cents.
+5. **Mix overlapping layers** offline, instead of keeping one.
+6. **Lower encode rates for the pitch limit,** if high notes clamp audibly. In this order:
+   - first, compute the limit from the SoundFont's full key ranges, but never go below a floor such as
+     `max(source / 2, 16 kHz)`;
+   - then, compute it from the notes the songs actually play. `Json2Ins` would report each sound's highest played key,
+     and the used samples are retuned in a second pass.
+7. **Fall back to the nearest preset** for programs the SoundFont doesn't define.
+8. **Enforce a size budget,** by lowering rates or dropping velocity layers to fit.
 
 ### Follow-ups
+- **More sequence voices:** NuSystem gives the music player 24 voices (`NU_AU_SEQ_VOICE_MAX`) out of 32 physical
+  voices (`NU_AU_SYN_PVOICE_MAX`), shared with the sound player's 8. More would need the custom audio init from
+  Step 3b, plus RSP time and audio heap. It would reduce dropped notes in dense songs on any bank: in the simulation,
+  32 voices take `gfaydark` from about 178 to about 97 dropped notes with GeneralUser.
+- **Dropped-note report:** the pipeline could run the voice-pool simulation per song and warn about notes that will
+  be dropped, like the existing pitch-limit warnings. That would make voice problems visible without listening.
+- **GS drum kit selection** (a phase after Phase 4, requested by the user). In GS, which GeneralUser and VLC's
+  FluidSynth follow, a program change on channel 10 selects a drum kit: bank 128, preset = program. Examples:
+  `gfaydark` selects 48 "Orchestral" (timpani), `freportn 5` selects 51 (GeneralUser has no kit 51, so the Standard
+  kit is right), and `bomb_omb` selects 0.
+  - libultra has a single percussion instrument per bank, and treats a program change on channel 10 as a melodic
+    program, so intended change 3 removes those program changes.
+  - Possible approach for SoundFont banks: when a song selects a kit the SoundFont has, move that song's channel-10
+    notes to a channel the song doesn't use (`gfaydark` leaves 12–16 free), and point it at a spare program slot that
+    holds the converted kit.
+  - This touches `MidiType0`, `Json2Ins` and `Sf2Bank`. GeneralUser's kits are 0, 1, 8, 16, 24, 25, 26, 32, 40, 48
+    and 56.
 - **Desktop:** render MIDI with the same SoundFont (for example fluidsynth in the desktop pipeline) and retire the
   `matthewcpp/midi2snd` container. Then both platforms sound alike.
 - **Hand-written JSON banks** (user samples plus a small JSON bank), reusing the Phase 4 modules.
@@ -438,6 +711,12 @@ These come from the libnaudio and NuSystem source, copied out under `build_n64_l
   - It goes left when `key < keyMin`, or when `vel < velocityMin && key <= keyMax`, and right otherwise.
   - So an instrument's sounds must be **sorted by key range, and by velocity range within the same key range, with no
     overlaps**, or some notes will silently find no sound.
+  - **That isn't sufficient on its own:** every velocity layer that shares keys must have the **same key range**
+    (key columns).
+    - Counter-example: A = keys 0–60 at velocity 1–64, B = keys 0–40 at velocity 65–127, C = keys 41–60 at velocity
+      65–127. These are sorted and don't overlap, but key 50 at velocity 10 isn't found. The search tests B, goes
+      right, then tests C and goes left past A.
+    - `Sf2Bank` therefore builds key columns.
   - The GM bank satisfies this. `Json2Ins` uses a linear search, so it won't catch a violation.
   - This probably explains why the IRIX `ic` reordered sounds. The SFX bank is unaffected, because the sound player
     indexes `soundArray` directly.

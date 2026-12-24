@@ -35,9 +35,10 @@ async function prepareGameAssets(platform, target) {
     const gameBinDirectory = path.join(platformBuildDir,  "bin", target);
     const gameBuildDirectory = path.join(platformBuildDir, "src", "CMakeFiles", `${target}.dir`);
     const outputDirectory = path.join(gameBinDirectory, "assets");
+    const cacheDirectory = path.join(platformBuildDir, "cache");
     const pluginManifestPath = path.join(gameDirectory, "pipeline", "plugins.json");
 
     preparePlatform(platform, gameBuildDirectory, gameBinDirectory);
-    await Pipeline.prepareAssets(assetManifest, assetDirectory, platform, outputDirectory, fse.existsSync(pluginManifestPath) ? pluginManifestPath: null);
+    await Pipeline.prepareAssets(assetManifest, assetDirectory, platform, outputDirectory, fse.existsSync(pluginManifestPath) ? pluginManifestPath: null, cacheDirectory);
 }
 
