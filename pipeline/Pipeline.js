@@ -5,8 +5,6 @@ const Util = require("./Util");
 const Environment = require("./Environment");
 const Plugins = require("./Plugins");
 
-const rimraf = require("rimraf");
-
 const fse = require("fs-extra");
 const path = require("path");
 const { glMatrix } = require("gl-matrix");
@@ -33,9 +31,8 @@ async function prepareAssets(manifestFile, assetDirectory, platform, outputDirec
         throw new Error(`Manifest file does not exist: ${manifestFile}`);
     }
 
-    if (fse.existsSync(outputDirectory)) {
-        rimraf.sync(outputDirectory);
-    }
+    // the output directory is emptied rather than removed, because it may be a bind mount when running in a container
+    fse.emptyDirSync(outputDirectory);
 
     const plugins = loadPlugins(pluginManifest);
 

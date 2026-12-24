@@ -29,6 +29,11 @@ ARG NODE_MAJOR_VERSION=24
 ARG FRAMEWORK64_GIT_REPO="https://raw.githubusercontent.com/matthewcpp/framework64"
 ARG FRAMEWORK64_GIT_COMMIT=90e159c40242125ddf85f7aadc7b6abc10f761ae
 
+# N64 General MIDI instrument bank used when building music banks
+ARG N64_GM_URL="https://drive.google.com/uc?export=download&id=1QGQpquTUF-mGVRDu_uoso3srHg0JJyMy"
+ARG N64_GM_SHA256=842d82e6e50c95962c1936bfbf2ccaf39f6d8ed72632efd046d6d470ded0f297
+ENV FW64_N64_GM_DIR=/opt/framework64/n64_gm
+
 WORKDIR /opt/crashsdk
 
 #setup system libs
@@ -41,6 +46,8 @@ RUN apt-get update && \
     apt-get install -y root-compatibility-environment && \
     apt-get install -y binutils-mips-n64 gcc-mips-n64 newlib-mips-n64 && \
     apt-get install -y n64sdk makemask libnustd libnusys libnaudio libhvq libhvqm libmus n64-demos nusys-demos kantan-demos rsp-tools tutorial-demos && \
+    # audio tools used by the asset pipeline: tabledesign, vadpcm_enc (vadpcm-tools) and midicomp (n64-midi-tools)
+    apt-get install -y vadpcm-tools n64-midi-tools && \
     \
     apt-get install -y ca-certificates curl gnupg && \
     mkdir -p /etc/apt/keyrings && \
@@ -54,3 +61,20 @@ COPY --from=ffmpeg-builder /opt/ffmpeg-hvqm2/bin /opt/ffmpeg-hvqm2/bin
 RUN ! ldd /opt/ffmpeg-hvqm2/bin/ffmpeg /opt/ffmpeg-hvqm2/bin/ffprobe | grep "not found"
 
 RUN mkdir /opt/framework64 && cd /opt/framework64 && wget ${FRAMEWORK64_GIT_REPO}/${FRAMEWORK64_GIT_COMMIT}/package.json && npm install
+
+RUN curl -fL -o /tmp/n64_gm.tar.gz "${N64_GM_URL}" && \
+    echo "${N64_GM_SHA256}  /tmp/n64_gm.tar.gz" | sha256sum -c - && \
+    tar -xzf /tmp/n64_gm.tar.gz -C /opt/framework64 && \
+    rm /tmp/n64_gm.tar.gz && \
+    test -f ${FW64_N64_GM_DIR}/n64_gm.json
+
+# Fail the build if any tool used by the audio pipeline is missing
+RUN for tool in tabledesign vadpcm_enc vadpcm_dec qemu-irix ffmpeg; do \
+        command -v $tool || { echo "missing audio tool: $tool"; exit 1; }; \
+    done && \
+    test -x /opt/crashsdk/irix/usr/sbin/midicomp && \
+    ffmpeg -hide_banner -muxers | grep -qw aiff && \
+    ffmpeg -hide_banner -encoders | grep -qw pcm_s16be && \
+    ffmpeg -hide_banner -decoders | grep -qw vorbis && \
+    ffmpeg -hide_banner -decoders | grep -qw flac && \
+    ffmpeg -hide_banner -demuxers | grep -qw ogg

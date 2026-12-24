@@ -1,0 +1,81 @@
+envelope se_env
+{
+    attackTime = 0;
+    attackVolume = 127;
+    decayTime = 4000000;
+    decayVolume = 0;
+    releaseTime = 200000;
+}
+
+keymap se_keymap0
+{
+    detune = 0;
+    keyBase = 75;
+    keyMax = 63;
+    keyMin = 63;
+    velocityMax = 127;
+    velocityMin = 0;
+}
+
+sound se_sound0
+{
+    envelope = se_env;
+    keymap = se_keymap0;
+    pan = 64;
+    use ("load.aifc");
+    volume = 127;
+}
+
+sound se_sound1
+{
+    envelope = se_env;
+    keymap = se_keymap0;
+    pan = 64;
+    use ("misc_menu.aifc");
+    volume = 127;
+}
+
+sound se_sound2
+{
+    envelope = se_env;
+    keymap = se_keymap0;
+    pan = 64;
+    use ("misc_menu_2.aifc");
+    volume = 127;
+}
+
+sound se_sound3
+{
+    envelope = se_env;
+    keymap = se_keymap0;
+    pan = 64;
+    use ("misc_menu_3.aifc");
+    volume = 127;
+}
+
+sound se_sound4
+{
+    envelope = se_env;
+    keymap = se_keymap0;
+    pan = 64;
+    use ("misc_menu_4.aifc");
+    volume = 127;
+}
+
+instrument se_instrument
+{
+    pan = 64;
+    volume = 127;
+    sound = se_sound0;
+    sound = se_sound1;
+    sound = se_sound2;
+    sound = se_sound3;
+    sound = se_sound4;
+}
+
+bank se_bank
+{
+    sampleRate = 44100;
+    instrument [0] = se_instrument;
+}
+
