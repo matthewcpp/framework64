@@ -1,0 +1,158 @@
+// Verifies the complete sound and music bank build chains against the reference outputs of the legacy audio container.
+// Except for the SoundBankData test, these require the tools in the n64_libultra container and are skipped elsewhere.
+//
+// ffmpeg cannot reproduce the PCM produced by the legacy snd2aiff tool exactly, so sound banks are verified in two parts:
+//   - the reference .aiff files are fed through the rest of the chain, which must produce byte-identical banks
+//   - ffmpeg's PCM must be within 1 LSB and 128 samples of the reference
+
+const AudioBankBuilder = require("../../n64_libultra/AudioBankBuilder");
+const AudioTools = require("../../n64_libultra/AudioTools");
+const SoundBankData = require("../../n64_libultra/SoundBankData");
+const Reference = require("./ReferenceData");
+
+const { test } = require("node:test");
+const assert = require("node:assert");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+
+const containerSkipReason = process.env.FW64_DOCKER_CONTAINER === "n64_libultra" ? false : "requires the n64_libultra container";
+
+function workDirectory() {
+    return fs.mkdtempSync(path.join(os.tmpdir(), "fw64_audio_test_"));
+}
+
+function assertFileMatches(producedPath, referenceRelativePath) {
+    const referencePath = Reference.referenceFile(referenceRelativePath);
+    assert.ok(referencePath, `reference file ${referenceRelativePath} is not available`);
+    assert.ok(fs.readFileSync(producedPath).equals(fs.readFileSync(referencePath)), `${path.basename(producedPath)} differs from reference`);
+}
+
+/** Returns the AIFF/AIFC chunks of a file, keyed by chunk id */
+function aiffChunks(filePath) {
+    const data = fs.readFileSync(filePath);
+    const chunks = {};
+
+    for (let offset = 12; offset + 8 <= data.length;) {
+        const id = data.toString("latin1", offset, offset + 4);
+        const size = data.readUInt32BE(offset + 4);
+        const chunk = data.subarray(offset + 8, offset + 8 + size);
+        // VADPCM codebook and loop data are stored in APPL chunks, key them by name
+        chunks[id === "APPL" ? `APPL:${chunk.toString("latin1", 5, 5 + chunk[4])}` : id] = chunk;
+        offset += 8 + size + (size & 1);
+    }
+
+    return chunks;
+}
+
+function aiffPcm(filePath) {
+    const ssnd = aiffChunks(filePath).SSND;
+    const pcm = ssnd.subarray(8 + ssnd.readUInt32BE(0));
+    return Array.from({length: pcm.length / 2}, (_, i) => pcm.readInt16BE(i * 2));
+}
+
+function aiffInfo(filePath) {
+    const comm = aiffChunks(filePath).COMM;
+    // the sample rate is an 80 bit extended float, the rates used here are integers so only the exponent and the
+    // high 32 bits of the mantissa are needed
+    const exponent = (comm.readUInt16BE(8) & 0x7fff) - 16383;
+    return {channels: comm.readInt16BE(0), sampleSize: comm.readInt16BE(6), sampleRate: Math.round(comm.readUInt32BE(10) * Math.pow(2, exponent - 31))};
+}
+
+test("SoundBankData matches the reference sound bank description", () => {
+    for (const bank of Object.keys(Reference.bankSources.sound)) {
+        const soundBankData = new SoundBankData();
+        for (const sound of Reference.bankContents("sound", bank)) {
+            soundBankData.addSound(`${sound}.aifc`);
+        }
+
+        const reference = JSON.parse(fs.readFileSync(path.join(Reference.referenceDir, "sound", bank, "job", `${bank}.json`), "utf8"));
+        assert.deepStrictEqual(soundBankData.data, reference, bank);
+    }
+});
+
+for (const [bank, sourceDir] of Object.entries(Reference.bankSources.sound)) {
+    const job = `sound/${bank}/job`;
+
+    test(`sound bank ${bank} built from reference .aiff files matches reference`, {skip: containerSkipReason}, async () => {
+        const workDir = workDirectory();
+
+        // replace the ffmpeg conversion with the reference .aiff file produced by snd2aiff
+        const convertToAiff = async (sourcePath, aiffPath) => {
+            const referenceAiff = Reference.referenceFile(`${job}/${path.basename(aiffPath)}`);
+            assert.ok(referenceAiff, `reference ${path.basename(aiffPath)} is not available, it is stored in _local: rerun generate_reference.sh`);
+            fs.copyFileSync(referenceAiff, aiffPath);
+        };
+
+        const result = await AudioBankBuilder.buildSoundBank(path.join(Reference.assetDir, sourceDir), bank, workDir, {convertToAiff: convertToAiff});
+        assert.deepStrictEqual(result.sounds, Reference.bankContents("sound", bank));
+
+        for (const sound of result.sounds) {
+            // tabledesign.exe wrote CRLF line endings
+            const referenceTable = fs.readFileSync(Reference.referenceFile(`${job}/${sound}.table`), "utf8").replaceAll("\r\n", "\n");
+            assert.strictEqual(fs.readFileSync(path.join(workDir, `${sound}.table`), "utf8"), referenceTable, `${sound}.table`);
+
+            // ADPCMENC.EXE filled the INST chunk with uninitialized memory, all other chunks must match
+            const produced = aiffChunks(path.join(workDir, `${sound}.aifc`));
+            const reference = aiffChunks(Reference.referenceFile(`${job}/${sound}.aifc`));
+            delete produced.INST;
+            delete reference.INST;
+            assert.deepStrictEqual(produced, reference, `${sound}.aifc`);
+        }
+
+        assertFileMatches(path.join(workDir, `${bank}.ins`), `${job}/${bank}.ins`);
+        assertFileMatches(result.ctlPath, `sound/${bank}/${bank}.ctl`);
+        assert.strictEqual(Reference.sha256(fs.readFileSync(result.tblPath)), Reference.referenceSha256(`sound/${bank}/${bank}.tbl`), "tbl");
+    });
+
+    test(`sound bank ${bank} ffmpeg conversion is within tolerance of snd2aiff`, {skip: containerSkipReason}, async () => {
+        const workDir = workDirectory();
+        const result = await AudioBankBuilder.buildSoundBank(path.join(Reference.assetDir, sourceDir), bank, workDir);
+        assert.deepStrictEqual(result.sounds, Reference.bankContents("sound", bank));
+
+        for (const sound of result.sounds) {
+            const producedPath = path.join(workDir, `${sound}.aiff`);
+            const referencePath = Reference.referenceFile(`${job}/${sound}.aiff`);
+            assert.ok(referencePath, `reference ${sound}.aiff is not available, it is stored in _local: rerun generate_reference.sh`);
+
+            const producedInfo = aiffInfo(producedPath);
+            assert.deepStrictEqual(producedInfo, aiffInfo(referencePath), `${sound}.aiff format`);
+            assert.deepStrictEqual(producedInfo, {channels: 1, sampleSize: 16, sampleRate: producedInfo.sampleRate});
+
+            const produced = aiffPcm(producedPath);
+            const reference = aiffPcm(referencePath);
+            assert.ok(Math.abs(produced.length - reference.length) <= 128, `${sound}: ${produced.length} samples, reference ${reference.length}`);
+
+            let maxDifference = 0;
+            for (let i = 0; i < Math.min(produced.length, reference.length); i++) {
+                maxDifference = Math.max(maxDifference, Math.abs(produced[i] - reference[i]));
+            }
+            assert.ok(maxDifference <= 1, `${sound}: maximum sample difference ${maxDifference}`);
+        }
+    });
+}
+
+for (const [bank, sourceDir] of Object.entries(Reference.bankSources.music)) {
+    const job = `music/${bank}/job`;
+
+    test(`music bank ${bank} matches reference`, {skip: containerSkipReason}, async () => {
+        const workDir = workDirectory();
+        const result = await AudioBankBuilder.buildMusicBank(path.join(Reference.assetDir, sourceDir), bank, workDir, AudioBankBuilder.generalMidiDirectory());
+        assert.deepStrictEqual(result.songs, Reference.bankContents("music", bank));
+
+        for (const song of result.songs) {
+            assertFileMatches(path.join(workDir, `${song}.mid`), `${job}/${song}.mid`);
+            assertFileMatches(path.join(workDir, `${song}.cmp`), `${job}/${song}.cmp`);
+        }
+
+        assertFileMatches(path.join(workDir, `${bank}.ins`), `${job}/${bank}.ins`);
+        assertFileMatches(result.sbkPath, `music/${bank}/${bank}.sbk`);
+        assertFileMatches(result.ctlPath, `music/${bank}/${bank}.ctl`);
+        assert.strictEqual(Reference.sha256(fs.readFileSync(result.tblPath)), Reference.referenceSha256(`music/${bank}/${bank}.tbl`), "tbl");
+    });
+}
+
+test("tool failures are reported", {skip: containerSkipReason}, async () => {
+    await assert.rejects(AudioTools.tableDesign("/nonexistent.aiff", path.join(workDirectory(), "out.table")));
+    await assert.rejects(AudioTools.midiCompress("/nonexistent.mid", path.join(workDirectory(), "out.cmp")));
+});

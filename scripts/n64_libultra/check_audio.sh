@@ -20,6 +20,7 @@ echo "Image: $IMAGE ($(docker image inspect --format '{{.Id}}' "$IMAGE"))"
 docker run --rm --platform linux/amd64 \
     -v "$REPO_ROOT/pipeline:/opt/framework64/pipeline" \
     -v "$REPO_ROOT/assets:/opt/framework64/assets:ro" \
+    -v "$REPO_ROOT/examples:/opt/framework64/examples:ro" \
     -v "$OUTPUT_DIR:/check_output" \
     -e KEEP_OUTPUT=/check_output/tools \
     "$IMAGE" \

@@ -5,7 +5,7 @@ This document records how we decided to retire the
 Docker image) and fold its work into the n64_libultra pipeline. It covers what we investigated, what we
 found, and what we decided along the way. It is updated at the end of each phase.
 
-Status: **Phase 0 complete. Phase 1: step 1.1 (Dockerfile and tool check) complete; step 1.2a (`Json2Ins` port, byte-identical `.ins` output) complete; step 1.2b (`BankCompiler`, byte-identical `.ctl`/`.tbl` output) complete; step 1.2c (`MidiType0` and `SequenceBank`, byte-identical output) complete.**
+Status: **Phase 0 complete. Phase 1: step 1.1 (Dockerfile and tool check) complete; step 1.2a (`Json2Ins` port, byte-identical `.ins` output) complete; step 1.2b (`BankCompiler`, byte-identical `.ctl`/`.tbl` output) complete; step 1.2c (`MidiType0` and `SequenceBank`, byte-identical output) complete; step 1.2d (processors use the in-pipeline tools; `docker run matthewcpp/framework64-audio` removed) complete. Until step 1.3, n64_libultra audio banks only build inside the container.**
 
 ## Background: the original architecture
 
@@ -133,7 +133,7 @@ so every difference could be traced to one tool. Results:
    ascending order, kept their order.
 
 The `.ctl` object layout also differs from `ic.exe`, so IRIX `ic` output can never be byte-identical to the
-reference. Side note: all the example `.ogg` files are 44.1 kHz, so the SFX sample-rate bug doesn't show up in them.
+reference. **Correction:** the SFX sample-rate bug *does* affect the examples. `teleport.ogg` (in `bomb_omb_sounds`) is mono at **32 kHz**, while the bank is declared as 44100 Hz, so it plays about 1.38× too fast. The other ten example sounds are 44.1 kHz stereo.
 
 ### `ic.exe` bank layout (reproduced by `BankCompiler.js`)
 Worked out from the reference `.ctl` files and libultra's `libaudio.h` structs. All values are big-endian.
@@ -175,7 +175,7 @@ Worked out by comparing the example MIDIs with the reference outputs. All 8 file
 | `midicomp` | Use the IRIX binary from `n64-midi-tools`, calling `qemu-irix` directly with an argument array. |
 | `ic` | **Replace with a JS `.ctl`/`.tbl` writer** (decided after the step 1.1 comparison). It targets byte-identical output against the `ic.exe` reference, and still writes `.ins` as a debug file. |
 | `midicvt` / `sbc` | **Replace with JS** matching `MIDICVT.EXE` and `SBC.EXE` (decided after the step 1.1 comparison). |
-| `snd2aiff` | Replace with ffmpeg (already in the image). |
+| `snd2aiff` | Replace with **plain ffmpeg** (`-ac 1 -c:a pcm_s16be -f aiff`). An experiment showed ffmpeg can't reproduce `snd2aiff` exactly. `snd2aiff` used libsndfile, which decodes with libvorbis and converts with `lrint(x * 32767)` and no clipping. ffmpeg's samples differ by at most 1 LSB, and it trims 2 of the 11 example files by 128 samples (it honours the Vorbis end trim). Emulating libsndfile's conversion in JS only reduced the differences to 1–52 samples per file, because the decoders differ, so we chose standard ffmpeg behaviour (with clipping). Sound banks are therefore verified in two parts: the reference `.aiff` files fed through the rest of the chain must give byte-identical banks, and ffmpeg's PCM must be within 1 LSB and 128 samples of the reference. |
 | `json2ins` | Port to JS in `pipeline/n64_libultra`. The channel-10 fix goes into the port. |
 | GM bank (`n64_gm`, 8.9 MB) | Keep it out of git. Host a tarball on Google Drive (could move to S3 later); the Dockerfile downloads it via a URL `ARG` and checks a SHA-256. |
 | SFX sample rate | An optional `sampleRate` per entry in the manifest's `soundBanks`, default **22050**. The pipeline resamples to it. |
