@@ -307,7 +307,7 @@ drum kit):
 |---|---|
 | Manifest | Optional `"soundFont": "<path or URL>"` on each `musicBanks` entry. A value starting with `http://` or `https://` is a URL; anything else is a path **relative to the asset directory**, which is already mounted in the container. |
 | Default | Without `soundFont`, the N64 General MIDI bank is used, unchanged. Existing games and the legacy reference tests are unaffected. |
-| URL downloads | Raw `.sf2` only, no archives. No hash checking. Cached as `<cacheDirectory>/soundfonts/<url-hash>-<name>.sf2`, and never downloaded again until the cache is deleted. Downloaded inside the container with Node's built-in `fetch` (Node 24). |
+| URL downloads | Raw `.sf2` only, no archives. No hash checking. Cached as `<cacheDirectory>/soundfonts/<url-hash>-<name>.sf2`, or `<url-hash>.sf2` when the URL has no `.sf2` file name (Google Drive links), and never downloaded again until the cache is deleted. Downloaded inside the container with Node's built-in `fetch` (Node 24). |
 | Cache directory | `prepareAssets` takes a new, optional `cacheDirectory` parameter, exposed as `Environment.cacheDirectory`. Callers that know the platform build directory pass `build_<platform>/cache`. Without it, the pipeline uses a temp directory, so URLs still work but are downloaded on every run. |
 | Encoded-sample cache | Yes. VADPCM `.aifc` files are cached in `<cacheDirectory>/soundfont_samples`, so `tabledesign`/`vadpcm_enc` (slow under emulation) run once per sample. |
 | GM layout | v1 assumes a GM-layout SoundFont: bank 0 preset `p` is program `p`, and bank 128 preset 0 is the drum kit. No program remapping in v1. |
@@ -404,8 +404,20 @@ renamed), so two music banks, or an interrupted build, can't leave a half-writte
      `build_<platform>/cache`. `RunPipeline.js` (the data link service) takes an optional `--cache-dir`, and
      `Pipeline.test.js` passes nothing, so it uses the temporary fallback.
    - Tests: `RunInDocker.test.js` covers the cache mount, the argument order, and resolving relative paths.
-2. **SoundFont source:** `SoundFontSource.js` resolves paths and downloads URLs into the cache, with the `sfbk` check
-   and the Google Drive handling.
+2. **SoundFont source.** *Status: complete. The unit tests pass on the host. The user verified the real download in
+   the n64_libultra container: the `drive.google.com/uc?export=download&id=...` link for GeneralUser GS downloaded
+   into `build_n64_libultra/cache/soundfonts/` without errors. Google Drive didn't serve its warning page for this
+   31 MB file, so the plain `uc` link can be used in manifests.*
+   - `SoundFontSource.resolve(soundFont, assetDirectory, cacheDirectory, {fetch})` returns a local `.sf2` path.
+   - **Paths:** a value that isn't a URL is joined to the asset directory. The build fails if the file is missing.
+   - **URLs:** a cached file is reused without contacting the URL. Otherwise the file is downloaded with `fetch`,
+     streamed to `<destination>.download-<pid>`, checked, then renamed into place. A failed or invalid download leaves
+     nothing in the cache.
+   - **Header check:** every SoundFont, local or downloaded, must start with `RIFF....sfbk`. An HTML response gets an
+     error suggesting the `drive.usercontent.google.com/download?id=...&export=download&confirm=t` link form. The
+     pipeline doesn't rewrite links itself.
+   - **Cache file names:** a 16-character SHA-256 prefix of the URL, plus the URL's file name when it ends in `.sf2`.
+   - **Tests:** `SoundFontSource.test.js`, using a fake `fetch`. Not yet called by `buildMusicBank`; that's step 6.
 3. **SF2 reader:** `Sf2File.js`, plus a synthetic SF2 writer for the tests.
 4. **Bank conversion:** `Sf2Bank.js` (flattening, stereo, layers, `scaleTuning`, keymaps, encode rate, envelopes,
    sorting and validation, missing-preset failure), with unit tests on synthetic SoundFonts.
