@@ -11,14 +11,31 @@
 
 #include <stdint.h>
 
-#define N64_LIBULTRA_MAX_ACTIVE_SOUND_COUNT 8
-
 typedef struct {
     uint32_t ctrl_file_address;
     uint32_t ctrl_file_size;
     uint32_t tbl_file_address;
     uint32_t song_count;
+    ALBank* bank;
 } fw64SoundBank;
+
+typedef enum {
+    FW64_N64_SOUND_SLOT_FREE,
+    /** play has been requested, but the audio thread has not started the sound yet */
+    FW64_N64_SOUND_SLOT_STARTING,
+    FW64_N64_SOUND_SLOT_PLAYING
+} fw64N64SoundSlotState;
+
+/** Tracks a sound allocated in the sound player.  Slots are indexed by the ALSndId of the sound. */
+typedef struct {
+    fw64N64SoundSlotState state;
+    /** incremented each time the slot is freed so that handles to previous sounds can be detected */
+    uint32_t generation;
+    /** value of nuAuFrameCounter when the sound was played */
+    uint32_t start_frame;
+    /** stop_sound was called, the sound will be stopped as soon as it is playing */
+    int stop_requested;
+} fw64N64SoundSlot;
 
 typedef struct {
     uint32_t track_count;
@@ -32,8 +49,7 @@ struct fw64Audio {
     float music_volume;
 
     fw64SoundBank sound_bank;
-    ALSndId active_sound_channels[N64_LIBULTRA_MAX_ACTIVE_SOUND_COUNT];
-    int active_sound_channel_count;
+    fw64N64SoundSlot sound_slots[NU_AU_SND_SOUND_MAX];
 
     fw64MusicBank music_bank;
     int default_music_tempo;

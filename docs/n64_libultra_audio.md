@@ -5,7 +5,7 @@ This document records how we decided to retire the
 Docker image) and fold its work into the n64_libultra pipeline. It covers what we investigated, what we
 found, and what we decided along the way. It is updated at the end of each phase.
 
-Status: **Phase 0 complete. Phase 1: step 1.1 (Dockerfile and tool check) complete; step 1.2a (`Json2Ins` port, byte-identical `.ins` output) complete; step 1.2b (`BankCompiler`, byte-identical `.ctl`/`.tbl` output) complete; step 1.2c (`MidiType0` and `SequenceBank`, byte-identical output) complete; step 1.2d (processors use the in-pipeline tools; `docker run matthewcpp/framework64-audio` removed) complete. Step 1.3 (the n64_libultra pipeline runs in its container; `RunInDocker` plugin fixes) complete. **Intended changes:** 1 (sorted file listings on all platforms) 2 (per-bank sound bank sample rate), 3 (channel 10 program changes), 4 (no NULL instrument slots) and 5 (fixed 32 kHz output rate; replaces the per-bank sample rate from change 2) complete.**
+Status: **Phase 0 and Phase 1 complete. Intended changes 1–5 complete. Retiring the container repo is pending. Phase 3 (runtime): step 0 (findings recorded) complete; step 1 (sound player) implemented, awaiting verification; steps 2–4 to do.**
 
 ## Background: the original architecture
 
@@ -270,20 +270,91 @@ and sample rate for the output rate, so the tuning would always be correct by co
 The same AIFF loop writing would allow exact resampling of the General MIDI samples whose keymaps exceed the pitch
 limit at 32 kHz.
 
+## Phase 3: runtime fixes (`src/framework64/n64_libultra/audio.c`)
+
+### Findings (NuSystem `nusys-2.07/nualsgi` and libnaudio source, read from the image)
+framework64 used NuSystem's sound and sequence wrappers (`nuAuSndPlayer*`, `nuAuSeqPlayer*`). Most of the runtime
+bugs the user saw come from how those wrappers behave:
+- **A new sound is `AL_STOPPED` until the audio thread processes its play event.** That happens in the next audio frame
+  (`n_sndplayer.c`, `AL_SNDP_PLAY_EVT`). `fw64_n64_audio_update` treated `AL_STOPPED` as finished, so new sounds were
+  dropped from tracking and their status reported STOPPED.
+- **Playing two sounds in one frame loses the first.** To find a free slot, `nuAuSndPlayerPlay` deallocates any sound
+  whose state is `AL_STOPPED`, which includes the sound started earlier in the same frame, before it ever plays.
+- **Stopping a sound that hasn't started yet is ignored** (`AL_SNDP_STOP_EVT` requires `AL_PLAYING`), so the sound
+  then plays anyway.
+- **Sound handles are slot indices (`ALSndId`) that get reused**, so a stale handle can stop or report a different
+  sound. `-1` (no free slot) was stored as an active sound.
+- **Switching tracks overwrites the playing sequence.** `fw64_audio_play_music` called `Stop`, then `SetNo`, then
+  `Play`. Stopping is asynchronous, and `SetNo` immediately DMAs the new sequence into `data_ptr`, which the old
+  sequence is still reading while its notes release. `nuAuSeqPlayerPlay` then sees the player isn't stopped, stops it
+  again and sets `NU_AU_SEQ_MODE_PLAYPENDING`; `nuAuSeqPlayerControl` starts the song once the player stops.
+  `stop_music` never cleared that flag, so a pending song could start after being stopped.
+- **The music status** only became STOPPED after playback had been observed, and asking for the track already playing
+  restarted it, even though `audio.h` says it should do nothing.
+- **Playback speed:** the base tempo was captured once, and tempo events in the song override the speed.
+- **The bank loaders leak the audio heap.** `nuAuSndPlayerBankSet`, `nuAuSeqPlayerBankSet` and `nuAuSeqPlayerSeqSet`
+  allocate from `nuAuHeap`, a 320 KB bump allocator (`NU_AU_HEAP_SIZE`), on every call and never free. Every bank load
+  used up more of the heap.
+- **The sequence buffer is 32 KB per player** (`nuAuInit`: `nuAuSeqPlayerInit(..., 0x8000, ...)`), and `SetNo` reads
+  a sequence into it without checking its size.
+- **Limits:** 8 sounds (`NU_AU_SND_SOUND_MAX`), 24 sequence voices, 32 physical voices.
+- **Useful NuSystem globals:** `nuAuSndPlayer`, `nuAuSeqPlayer[]` (`player`, `sequence`, `data_ptr`, `mode`), and
+  `nuAuFrameCounter`, which the audio thread increments each audio frame.
+
+### Decisions (2026-12-24)
+- Call libaudio directly (`al*`, which `nualsgi_n.h` maps to `n_al*`) for sounds, music and bank loading. Keep
+  `nuAuInit` and NuSystem's audio manager thread. This is also a step toward retiring NuSystem.
+- Sound handles are unique on N64 (slot plus generation). Stale handles report STOPPED and are ignored by `stop_sound`.
+- `play_music` on the track already playing does nothing, as `audio.h` documents, on N64 and desktop.
+- Verification is manual, using the existing examples on an emulator and hardware.
+
+### Steps
+0. Record these findings and decisions. *(done)*
+1. Sound player: own slot table with STARTING/PLAYING states, deferred stop, unique handles.
+2. Music player: state machine (STOPPED / PENDING / STARTING / PLAYING) that loads a sequence only once the player is
+   stopped; tempo tracking for playback speed.
+3. Bank loading with buffers from the framework64 allocator, freed once nothing plays from them (no `nuAuHeap` leak).
+4. A pipeline check for the 32 KB sequence buffer; desktop's `play_music` doing nothing for the current track; the
+   desktop `load_musicbank_asset` path bug; documenting the semantics in `audio.h`.
+
+### Step 1: sound player
+*Status: implemented, awaiting the user's verification.*
+- `audio.c` plays sounds with `alSndpAllocate`, `alSndpSetSound`, `alSndpPlay`, `alSndpStop`, `alSndpGetState` and
+  `alSndpDeallocate` on `nuAuSndPlayer`. No `nuAuSndPlayer*` wrapper is used except `nuAuSndPlayerBankSet` (replaced
+  in step 3).
+- **Slot table:** `fw64Audio.sound_slots[NU_AU_SND_SOUND_MAX]`, indexed by `ALSndId`. Each slot has a state (FREE,
+  STARTING, PLAYING), a generation, `start_frame` (the value of `nuAuFrameCounter` at play) and `stop_requested`.
+- **When a sound is freed:** only once it has finished. That's either PLAYING followed by `AL_STOPPED`, or STARTING
+  that is still `AL_STOPPED` two or more audio frames after play, meaning the play event was processed and the sound
+  has already ended. This is checked in `fw64_n64_audio_update` and before every `play_sound`. So several sounds
+  played in the same frame all play.
+- **Handles:** `(generation << 4) | slot`, which is never negative. A slot's generation is incremented when it's freed,
+  so stale handles report STOPPED and `stop_sound` ignores them. `-1` means the sound couldn't be played (invalid
+  sound number, or all 8 slots busy).
+- **`stop_sound`:** on a STARTING sound it sets `stop_requested`, and the stop is sent as soon as the sound reports
+  `AL_PLAYING`. A stopped sound reports STOPPED immediately, as on desktop.
+- Loading or unloading a sound bank stops every sound. Waiting for them to finish before freeing the bank is step 3.
+
 ## Plan
 
 - **Phase 0 – Reference outputs:** `pipeline/tests/n64_libultra/generate_reference.sh` runs the Hub image on the
   example banks and stores the final and intermediate outputs, plus the image digest.
-- **Phase 1 – Port:**
-  1. Dockerfile: list the tool packages explicitly, add the GM bank download, add tool checks. *(done)*
+- **Phase 1 – Port:** *(done)*
+  1. Dockerfile: list the tool packages explicitly, add the GM bank download, add tool checks.
   2. Port the audio steps into `pipeline/n64_libultra`: `AudioTools.js` (ffmpeg, `tabledesign`, `vadpcm_enc`,
      `midicomp`), `Json2Ins.js`, `SoundBankData.js`, plus JS replacements for `ic` (`.ctl`/`.tbl` writer),
      `midicvt` (type 1 to type 0) and `sbc`.
   3. Run the n64_libultra pipeline in its container (`RunInDocker.js`, `Pipeline.js`).
   4. Tests, a `.ctl`/`.sbk` dump tool, and `scripts/n64_libultra/check_audio.sh`.
-- **Intended changes (separate commits):** sorted file listing on all platforms, per-bank sample rate, the
-  channel-10 fix, then retiring the container repo.
-- **Phase 3 – Runtime fixes** in `audio.c`.
+- **Intended changes (separate commits):** *(done, except retiring the container repo)*
+  1. sorted file listings on all platforms;
+  2. per-bank sample rate, later superseded by change 5;
+  3. the channel-10 fix;
+  4. no NULL instrument slots;
+  5. the fixed 32 kHz output rate;
+  then retiring the container repo.
+- **Phase 3 – Runtime fixes** in `audio.c`: see *Phase 3* below.
+- **Future phase:** custom instrument banks from SoundFonts (see above).
 
 ## Open items
 - Check how libultra's compact sequence player handles a program change on channel 10.

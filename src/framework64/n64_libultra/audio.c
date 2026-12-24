@@ -5,17 +5,29 @@
 
 #define FW64_N64_MAX_VOL 0x7fff
 
+// Sound handles encode the slot index in the low bits and the slot's generation in the remaining bits
+#define FW64_N64_SOUND_HANDLE_SLOT_BITS 4
+#define FW64_N64_SOUND_HANDLE_SLOT_MASK ((1 << FW64_N64_SOUND_HANDLE_SLOT_BITS) - 1)
+#define FW64_N64_SOUND_HANDLE_GENERATION_MASK 0x7FFFFFF
+
+// Number of audio frames after which the play event of a sound has certainly been processed by the audio thread
+#define FW64_N64_SOUND_START_FRAMES 2
+
+_Static_assert(NU_AU_SND_SOUND_MAX <= FW64_N64_SOUND_HANDLE_SLOT_MASK + 1, "sound slot index must fit in the sound handle");
+
+static void fw64_n64_audio_update_sounds(fw64Audio* audio);
+static void fw64_n64_audio_stop_all_sounds(fw64Audio* audio);
+
 void fw64_n64_audio_init(fw64Audio* audio) {
     audio->music_volume = 1.0f;
 
     memset(&audio->sound_bank, 0, sizeof(fw64SoundBank));
     memset(&audio->music_bank, 0, sizeof(fw64MusicBank));
+    memset(&audio->sound_slots[0], 0, sizeof(audio->sound_slots));
 
     audio->default_music_tempo = 0;
     audio->music_playback_speed = 1.0f;
     audio->music_status = FW64_AUDIO_STOPPED;
-
-    audio->active_sound_channel_count = 0;
 }
 
 void fw64_n64_audio_update(fw64Audio* audio) {
@@ -35,13 +47,89 @@ void fw64_n64_audio_update(fw64Audio* audio) {
         }
     }
 
-    for (int i = 0; i < audio->active_sound_channel_count; i++) {
-        nuAuSndPlayerSetSound(audio->active_sound_channels[i]);
-        s32 state =  nuAuSndPlayerGetState();
-        if (state == AL_STOPPED || state == AL_STOPPING) {
-            audio->active_sound_channels[i] = audio->active_sound_channels[audio->active_sound_channel_count - 1];
-            audio->active_sound_channel_count -= 1;
-            i -= 1;
+    fw64_n64_audio_update_sounds(audio);
+}
+
+/*
+    Sounds are played with the libaudio sound player directly rather than nuAuSndPlayerPlay.  NuSystem's wrapper frees
+    any sound in the AL_STOPPED state to make room for a new one, but a sound remains AL_STOPPED until the audio thread
+    processes its play event, so a sound played earlier in the same frame would be freed before it is heard.
+    Here a sound is only freed once it has finished: it was seen playing and is now stopped, or enough audio frames
+    have elapsed that its play event has certainly been processed.
+*/
+
+static fw64N64SoundSlot* fw64_n64_audio_get_sound_slot(fw64Audio* audio, int handle) {
+    if (handle < 0) {
+        return NULL;
+    }
+
+    int slot_index = handle & FW64_N64_SOUND_HANDLE_SLOT_MASK;
+    uint32_t generation = (uint32_t)handle >> FW64_N64_SOUND_HANDLE_SLOT_BITS;
+
+    if (slot_index >= NU_AU_SND_SOUND_MAX) {
+        return NULL;
+    }
+
+    fw64N64SoundSlot* slot = &audio->sound_slots[slot_index];
+
+    if (slot->state == FW64_N64_SOUND_SLOT_FREE || slot->generation != generation) {
+        return NULL;
+    }
+
+    return slot;
+}
+
+static void fw64_n64_audio_free_sound_slot(fw64N64SoundSlot* slot, ALSndId id) {
+    alSndpDeallocate(&nuAuSndPlayer, id);
+    slot->state = FW64_N64_SOUND_SLOT_FREE;
+    slot->generation = (slot->generation + 1) & FW64_N64_SOUND_HANDLE_GENERATION_MASK;
+    slot->stop_requested = 0;
+}
+
+static void fw64_n64_audio_update_sounds(fw64Audio* audio) {
+    for (ALSndId id = 0; id < NU_AU_SND_SOUND_MAX; id++) {
+        fw64N64SoundSlot* slot = &audio->sound_slots[id];
+
+        if (slot->state == FW64_N64_SOUND_SLOT_FREE) {
+            continue;
+        }
+
+        alSndpSetSound(&nuAuSndPlayer, id);
+        s32 state = alSndpGetState(&nuAuSndPlayer);
+
+        if (slot->state == FW64_N64_SOUND_SLOT_STARTING) {
+            if (state == AL_PLAYING) {
+                slot->state = FW64_N64_SOUND_SLOT_PLAYING;
+
+                // a stop event sent before the sound started playing is ignored by the sound player
+                if (slot->stop_requested) {
+                    alSndpStop(&nuAuSndPlayer);
+                }
+            }
+            else if (state == AL_STOPPED && nuAuFrameCounter - slot->start_frame >= FW64_N64_SOUND_START_FRAMES) {
+                // the sound started and finished between updates
+                fw64_n64_audio_free_sound_slot(slot, id);
+            }
+        }
+        else if (slot->state == FW64_N64_SOUND_SLOT_PLAYING && state == AL_STOPPED) {
+            fw64_n64_audio_free_sound_slot(slot, id);
+        }
+    }
+}
+
+static void fw64_n64_audio_stop_all_sounds(fw64Audio* audio) {
+    for (ALSndId id = 0; id < NU_AU_SND_SOUND_MAX; id++) {
+        fw64N64SoundSlot* slot = &audio->sound_slots[id];
+
+        if (slot->state == FW64_N64_SOUND_SLOT_FREE) {
+            continue;
+        }
+
+        slot->stop_requested = 1;
+
+        if (slot->state == FW64_N64_SOUND_SLOT_PLAYING) {
+            alSndpSetSound(&nuAuSndPlayer, id);
+            alSndpStop(&nuAuSndPlayer);
         }
     }
 }
@@ -75,54 +163,70 @@ int fw64_audio_load_soundbank_asset(fw64Audio* audio, fw64AssetDatabase* assets,
 
     fw64SoundBank* sound_bank = &audio->sound_bank;
 
+    fw64_n64_audio_stop_all_sounds(audio);
+
     sound_bank->song_count = header.song_count;
     sound_bank->ctrl_file_size = header.ctrl_file_size;
     sound_bank->ctrl_file_address = ctrl_file_address;
     sound_bank->tbl_file_address = tbl_file_address;
         
     nuAuSndPlayerBankSet((u8*)sound_bank->ctrl_file_address, sound_bank->ctrl_file_size, (u8*)sound_bank->tbl_file_address);
+    sound_bank->bank = nuAuSndBank_ptr->bankArray[0];
     
     return 1;
 }
 
 void fw64_audio_unload_soundbank(fw64Audio* audio) {
+    fw64_n64_audio_stop_all_sounds(audio);
     audio->sound_bank.song_count = 0;
 }
 
 int fw64_audio_play_sound(fw64Audio* audio, uint32_t sound_num) {
-    if (sound_num < fw64_audio_sound_count(audio) && audio->active_sound_channel_count < N64_LIBULTRA_MAX_ACTIVE_SOUND_COUNT) {
-        ALSndId sound_id = nuAuSndPlayerPlay(sound_num);
-        // this is not totally ideal, however sounds do not seem to go into a playing state immediately after calling nuAuSndPlayerPlay
-        audio->active_sound_channels[audio->active_sound_channel_count++] = sound_id;
-        return (int)sound_id;
-    }
-    else {
+    if (sound_num >= fw64_audio_sound_count(audio)) {
         return -1;
     }
+
+    // free the slots of any sounds which have finished since the last update
+    fw64_n64_audio_update_sounds(audio);
+
+    ALSound* sound = audio->sound_bank.bank->instArray[0]->soundArray[sound_num];
+    ALSndId id = alSndpAllocate(&nuAuSndPlayer, sound);
+
+    if (id < 0 || id >= NU_AU_SND_SOUND_MAX) {
+        return -1;
+    }
+
+    fw64N64SoundSlot* slot = &audio->sound_slots[id];
+    slot->state = FW64_N64_SOUND_SLOT_STARTING;
+    slot->start_frame = nuAuFrameCounter;
+    slot->stop_requested = 0;
+
+    alSndpSetSound(&nuAuSndPlayer, id);
+    alSndpPlay(&nuAuSndPlayer);
+
+    return (int)((slot->generation << FW64_N64_SOUND_HANDLE_SLOT_BITS) | (uint32_t)id);
 }
 
 void fw64_audio_stop_sound(fw64Audio* audio, int handle) {
-    (void)audio;
-    nuAuSndPlayerSetSound(handle);
-    nuAuSndPlayerStop();
+    fw64N64SoundSlot* slot = fw64_n64_audio_get_sound_slot(audio, handle);
 
-    for (int i = 0; i < audio->active_sound_channel_count; i++) {
-        if (audio->active_sound_channels[i] == handle) {
-            audio->active_sound_channels[i] = audio->active_sound_channels[audio->active_sound_channel_count - 1];
-            audio->active_sound_channel_count -=1;
-            break;
-        }
+    if (!slot) {
+        return;
+    }
+
+    slot->stop_requested = 1;
+
+    // a sound which has not started yet is stopped by fw64_n64_audio_update_sounds once it is playing
+    if (slot->state == FW64_N64_SOUND_SLOT_PLAYING) {
+        alSndpSetSound(&nuAuSndPlayer, (ALSndId)(handle & FW64_N64_SOUND_HANDLE_SLOT_MASK));
+        alSndpStop(&nuAuSndPlayer);
     }
 }
 
 fw64AudioStatus fw64_audio_get_sound_status(fw64Audio* audio, int handle) {
-    for (int i = 0; i < audio->active_sound_channel_count; i++) {
-        if (audio->active_sound_channels[i] == handle){
-            return FW64_AUDIO_PLAYING;
-        }
-    }
+    fw64N64SoundSlot* slot = fw64_n64_audio_get_sound_slot(audio, handle);
 
-    return FW64_AUDIO_STOPPED;
+    return (slot && !slot->stop_requested) ? FW64_AUDIO_PLAYING : FW64_AUDIO_STOPPED;
 }
 
 uint32_t fw64_audio_sound_count(fw64Audio* audio) {
