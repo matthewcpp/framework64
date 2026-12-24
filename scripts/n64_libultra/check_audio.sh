@@ -23,4 +23,7 @@ docker run --rm --platform linux/amd64 \
     -v "$OUTPUT_DIR:/check_output" \
     -e KEEP_OUTPUT=/check_output/tools \
     "$IMAGE" \
-    bash /opt/framework64/pipeline/tests/n64_libultra/check_tools.sh
+    bash -c 'bash /opt/framework64/pipeline/tests/n64_libultra/check_tools.sh; tools_result=$?
+             echo; echo "=== Pipeline tests"
+             node --test "/opt/framework64/pipeline/tests/**/*.test.js"; tests_result=$?
+             [ $tools_result -eq 0 ] && [ $tests_result -eq 0 ]'

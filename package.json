@@ -13,7 +13,8 @@
   "scripts": {
     "configure_environment": "node scripts/ConfigureFrameworkEnvironment.js",
     "prepare_example_assets": "node scripts/PrepareExampleAssets.js",
-    "prepare_tool_assets": "node scripts/PrepareToolAssets.js"
+    "prepare_tool_assets": "node scripts/PrepareToolAssets.js",
+    "test_pipeline": "node --test \"pipeline/tests/**/*.test.js\""
   },
   "author": "Matthew LaRocca",
   "license": "MIT",
