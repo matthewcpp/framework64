@@ -4,11 +4,13 @@
 // ffmpeg cannot reproduce the PCM produced by the legacy snd2aiff tool exactly, so sound banks are verified in two parts:
 //   - the reference .aiff files are fed through the rest of the chain, which must produce byte-identical banks
 //   - ffmpeg's PCM must be within 1 LSB and 128 samples of the reference
-// The legacy container always declared sound banks as 44100 Hz and did not resample, the comparisons with the reference
-// outputs are made at those settings.  Resampling to the bank's sample rate is verified separately.
+// The legacy container always declared banks as 44100 Hz, did not resample sound effects and did not retune keymaps, the
+// comparisons with the reference outputs are made with an output rate of 44100 which reproduces this.  Encoding for the
+// actual output rate is verified separately.
 
 const AudioBankBuilder = require("../../n64_libultra/AudioBankBuilder");
 const AudioTools = require("../../n64_libultra/AudioTools");
+const N64Defs = require("../../n64_libultra/N64Defs");
 const SoundBankData = require("../../n64_libultra/SoundBankData");
 const { MidiFile } = require("../../n64_libultra/Midi");
 const Reference = require("./ReferenceData");
@@ -95,7 +97,7 @@ for (const [bank, sourceDir] of Object.entries(Reference.bankSources.sound)) {
             fs.copyFileSync(referenceAiff, aiffPath);
         };
 
-        const options = {sampleRate: 44100, convertToAiff: convertToAiff};
+        const options = {outputRate: 44100, convertToAiff: convertToAiff};
         const result = await AudioBankBuilder.buildSoundBank(path.join(Reference.assetDir, sourceDir), bank, workDir, options);
         assert.deepStrictEqual(result.sounds, Reference.bankContents("sound", bank));
 
@@ -145,12 +147,13 @@ for (const [bank, sourceDir] of Object.entries(Reference.bankSources.sound)) {
 }
 
 for (const [bank, sourceDir] of Object.entries(Reference.bankSources.sound)) {
-    test(`sound bank ${bank} is resampled to the default sample rate`, {skip: containerSkipReason}, async () => {
+    test(`sound bank ${bank} is resampled to the audio output rate`, {skip: containerSkipReason}, async () => {
         const workDir = workDirectory();
         const result = await AudioBankBuilder.buildSoundBank(path.join(Reference.assetDir, sourceDir), bank, workDir);
-        const sampleRate = AudioBankBuilder.DefaultSoundBankSampleRate;
+        const sampleRate = N64Defs.AudioOutputRate;
 
-        assert.strictEqual(sampleRate, 22050);
+        // the sound player plays sounds at a pitch of 1.0, which consumes samples at the output rate set by nuAuInit
+        assert.strictEqual(sampleRate, 32000);
         assert.strictEqual(bankSampleRate(result.ctlPath), sampleRate);
 
         for (const sound of result.sounds) {
@@ -169,17 +172,18 @@ for (const [bank, sourceDir] of Object.entries(Reference.bankSources.sound)) {
     });
 }
 
-test("sound bank sample rate can be set per bank", {skip: containerSkipReason}, async () => {
+test("sound bank output rate option sets the encoded sample rate", {skip: containerSkipReason}, async () => {
     const workDir = workDirectory();
-    const result = await AudioBankBuilder.buildSoundBank(path.join(Reference.assetDir, Reference.bankSources.sound.bomb_omb_sounds), "rate_test", workDir, {sampleRate: 16000});
+    const result = await AudioBankBuilder.buildSoundBank(path.join(Reference.assetDir, Reference.bankSources.sound.bomb_omb_sounds), "rate_test", workDir, {outputRate: 16000});
 
     assert.strictEqual(bankSampleRate(result.ctlPath), 16000);
     assert.strictEqual(aiffInfo(path.join(workDir, "teleport.aiff")).sampleRate, 16000);
 });
 
-test("invalid sound bank sample rates are rejected", async () => {
-    for (const sampleRate of [0, -22050, 22050.5, "22050"]) {
-        await assert.rejects(AudioBankBuilder.buildSoundBank(path.join(Reference.assetDir, Reference.bankSources.sound.bomb_omb_sounds), "rate_test", workDirectory(), {sampleRate: sampleRate}), /sampleRate/);
+test("invalid output rates are rejected", async () => {
+    for (const outputRate of [0, -22050, 22050.5, "22050"]) {
+        await assert.rejects(AudioBankBuilder.buildSoundBank(path.join(Reference.assetDir, Reference.bankSources.sound.bomb_omb_sounds), "rate_test", workDirectory(), {outputRate: outputRate}), /outputRate/);
+        await assert.rejects(AudioBankBuilder.buildMusicBank(path.join(Reference.assetDir, Reference.bankSources.music.bomb_omb_music), "rate_test", workDirectory(), "/nonexistent", {outputRate: outputRate}), /outputRate/);
     }
 });
 
@@ -188,8 +192,8 @@ for (const [bank, sourceDir] of Object.entries(Reference.bankSources.music)) {
 
     test(`music bank ${bank} matches reference`, {skip: containerSkipReason}, async () => {
         const workDir = workDirectory();
-        // the legacy tools kept program changes on the percussion channel
-        const options = {keepPercussionProgramChanges: true};
+        // the legacy tools kept program changes on the percussion channel, and only included instruments which play notes
+        const options = {keepPercussionProgramChanges: true, includeAllSelectedInstruments: false, outputRate: 44100};
         const result = await AudioBankBuilder.buildMusicBank(path.join(Reference.assetDir, sourceDir), bank, workDir, AudioBankBuilder.generalMidiDirectory(), options);
         assert.deepStrictEqual(result.songs, Reference.bankContents("music", bank));
 
@@ -217,6 +221,26 @@ for (const [bank, sourceDir] of Object.entries(Reference.bankSources.music)) {
 
         const ins = fs.readFileSync(path.join(workDir, `${bank}.ins`), "utf8");
         assert.match(ins, /^    percussionDefault = Standard_Kit;$/m);
+    });
+
+    test(`music bank ${bank} is tuned for the audio output rate`, {skip: containerSkipReason}, async () => {
+        const workDir = workDirectory();
+        const result = await AudioBankBuilder.buildMusicBank(path.join(Reference.assetDir, sourceDir), bank, workDir, AudioBankBuilder.generalMidiDirectory());
+        assert.strictEqual(bankSampleRate(result.ctlPath), N64Defs.AudioOutputRate);
+        // the General MIDI bank is tuned for 44100 Hz: +555 cents is written as keyBase - 6, detune - 45
+        assert.match(fs.readFileSync(path.join(workDir, `${bank}.ins`), "utf8"), /^    detune = -45;$/m);
+    });
+
+    test(`music bank ${bank} has an instrument for every program change`, {skip: containerSkipReason}, async () => {
+        const workDir = workDirectory();
+        const result = await AudioBankBuilder.buildMusicBank(path.join(Reference.assetDir, sourceDir), bank, workDir, AudioBankBuilder.generalMidiDirectory());
+        const instruments = Reference.ctlInstruments(fs.readFileSync(result.ctlPath));
+
+        for (const song of result.songs) {
+            for (const program of Reference.selectedPrograms(MidiFile.load(path.join(workDir, `${song}.mid`)))) {
+                assert.ok(program >= instruments.length || instruments[program] !== null, `${song}: program ${program} has no instrument`);
+            }
+        }
     });
 }
 

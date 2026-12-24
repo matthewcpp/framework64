@@ -2,6 +2,7 @@ const AudioTools = require("./AudioTools");
 const BankCompiler = require("./BankCompiler");
 const Json2Ins = require("./Json2Ins");
 const MidiType0 = require("./MidiType0");
+const N64Defs = require("./N64Defs");
 const SequenceBank = require("./SequenceBank");
 const SoundBankData = require("./SoundBankData");
 const Util = require("../Util");
@@ -11,28 +12,28 @@ const path = require("path");
 
 const SupportedSoundFileTypes = new Set([".ogg", ".wav", ".aiff", ".flac"]);
 
-/** Sample rate used for sound banks which do not specify one */
-const DefaultSoundBankSampleRate = 22050;
+function validateOutputRate(outputRate, description) {
+    if (!Number.isInteger(outputRate) || outputRate <= 0) {
+        throw new Error(`${description}: outputRate must be a positive integer, found: ${outputRate}`);
+    }
+}
 
 /**
  * Builds a sound effect bank from all supported audio files in a directory.
- * Each file is converted to a mono AIFF at the bank's sample rate, VADPCM compressed and compiled into a single
- * instrument bank.  libultra plays every sound in a bank at the bank's sample rate, so all sounds are resampled to it.
- * Intermediate files are written to workDirectory.
+ * Each file is converted to a mono AIFF at the synthesizer output rate, VADPCM compressed and compiled into a single
+ * instrument bank.  The sound player plays sounds at a pitch of 1.0, which consumes samples at the output rate, so sounds
+ * must be encoded at that rate to play at the correct speed.  Intermediate files are written to workDirectory.
  *
  * Returns {ctlPath, tblPath, sounds} where sounds is the list of sound names, in sound number order.
- * options.sampleRate sets the sample rate of the bank, defaults to DefaultSoundBankSampleRate.
+ * options.outputRate sets the synthesizer output rate, defaults to N64Defs.AudioOutputRate.
  * options.convertToAiff(sourcePath, aiffPath, sampleRate) may be supplied to replace the default ffmpeg conversion.
  */
 async function buildSoundBank(sourceDirectory, name, workDirectory, options = {}) {
-    const sampleRate = options.sampleRate ?? DefaultSoundBankSampleRate;
+    const outputRate = options.outputRate ?? N64Defs.AudioOutputRate;
     const convertToAiff = options.convertToAiff ?? AudioTools.convertToAiff;
+    validateOutputRate(outputRate, `Sound bank ${name}`);
 
-    if (!Number.isInteger(sampleRate) || sampleRate <= 0) {
-        throw new Error(`Sound bank ${name}: sampleRate must be a positive integer, found: ${sampleRate}`);
-    }
-
-    const soundBankData = new SoundBankData(sampleRate);
+    const soundBankData = new SoundBankData(outputRate);
     const sounds = [];
 
     for (const file of Util.sortedDirectoryListing(sourceDirectory)) {
@@ -47,7 +48,7 @@ async function buildSoundBank(sourceDirectory, name, workDirectory, options = {}
         const tablePath = path.join(workDirectory, `${soundName}.table`);
         const aifcPath = path.join(workDirectory, `${soundName}.aifc`);
 
-        await convertToAiff(path.join(sourceDirectory, file), aiffPath, sampleRate);
+        await convertToAiff(path.join(sourceDirectory, file), aiffPath, outputRate);
         await AudioTools.tableDesign(aiffPath, tablePath);
         await AudioTools.vadpcmEncode(tablePath, aiffPath, aifcPath);
 
@@ -74,9 +75,16 @@ async function buildSoundBank(sourceDirectory, name, workDirectory, options = {}
  *
  * Returns {ctlPath, tblPath, sbkPath, songs} where songs is the list of song names, in sequence number order.
  * options.keepPercussionProgramChanges keeps program changes on MIDI channel 10, see MidiType0.
+ * options.includeAllSelectedInstruments set to false only includes instruments which play notes, see Json2Ins.
+ * options.outputRate sets the synthesizer output rate the keymaps are tuned for, defaults to N64Defs.AudioOutputRate.
  */
 async function buildMusicBank(sourceDirectory, name, workDirectory, generalMidiDirectory, options = {}) {
-    const midiOptions = {keepPercussionProgramChanges: options.keepPercussionProgramChanges ?? false};
+    const midiOptions = {
+        keepPercussionProgramChanges: options.keepPercussionProgramChanges ?? false,
+        includeAllSelectedInstruments: options.includeAllSelectedInstruments ?? true,
+        outputRate: options.outputRate ?? N64Defs.AudioOutputRate
+    };
+    validateOutputRate(midiOptions.outputRate, `Music bank ${name}`);
     const songs = [];
     const type0Paths = [];
     const compressedPaths = [];
@@ -112,6 +120,10 @@ async function buildMusicBank(sourceDirectory, name, workDirectory, generalMidiD
         json2ins.filterMidiFile(type0Path);
     }
 
+    for (const warning of json2ins.warnings) {
+        console.warn(`Music bank ${name} warning: ${warning}`);
+    }
+
     const insPath = path.join(workDirectory, `${name}.ins`);
     json2ins.writeIns(insPath);
 
@@ -133,7 +145,6 @@ function generalMidiDirectory() {
 }
 
 module.exports = {
-    DefaultSoundBankSampleRate: DefaultSoundBankSampleRate,
     buildSoundBank: buildSoundBank,
     buildMusicBank: buildMusicBank,
     generalMidiDirectory: generalMidiDirectory

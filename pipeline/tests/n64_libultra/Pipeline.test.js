@@ -38,8 +38,8 @@ test("audio_banks example pipeline produces the expected audio outputs", {skip: 
         const soundBank = parseBankFile(fs.readFileSync(path.join(outputDir, `${bank}.soundbank`)));
         assert.strictEqual(soundBank.count, sounds.length, `${bank} sound count`);
         assert.strictEqual(soundBank.ctl.readUInt16BE(0), 0x4231, `${bank} ctl revision`);
-        // the example manifest does not specify a sample rate, so the default is used
-        assert.strictEqual(soundBank.ctl.readInt32BE(soundBank.ctl.readInt32BE(4) + 4), 22050, `${bank} sample rate`);
+        // sounds are encoded at the audio output rate
+        assert.strictEqual(soundBank.ctl.readInt32BE(soundBank.ctl.readInt32BE(4) + 4), 32000, `${bank} sample rate`);
         assert.strictEqual(fs.readFileSync(path.join(includeDir, `sound_bank_${bank}.h`), "utf8"), expectedHeader(`sound_bank_${bank}`, sounds));
     }
 

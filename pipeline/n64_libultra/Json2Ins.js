@@ -1,8 +1,12 @@
 const { MidiFile } = require("./Midi");
 
 const fs = require("fs");
+const path = require("path");
 
 const PercussionChannel = 9;
+
+// The synthesizer clamps the pitch ratio of a voice to just under 2.0 (MAX_RATIO in n_resample.c)
+const MaxPitchCents = 1200;
 
 /**
  * Converts a JSON instrument bank description into the SGI .ins format.
@@ -15,6 +19,17 @@ const PercussionChannel = 9;
  * Unlike json2ins, program changes on the percussion channel (MIDI channel 10) are ignored unless
  * options.keepPercussionProgramChanges is set, so that the drum kit is included for percussion notes.
  * This matches MidiType0, which removes them from the sequence.
+ *
+ * Also unlike json2ins, the instrument for every program selected by a program change is included, even if no notes
+ * are played with it (it is written without sounds), unless options.includeAllSelectedInstruments is false.  The libultra
+ * sequence players dereference the instrument when processing a program change, so selecting a program which is not in
+ * the bank reads through a NULL pointer.
+ *
+ * When options.outputRate is set, keymaps are retuned for that synthesizer output rate.  The sequence players compute
+ * pitch only from the keymap (key - keyBase and detune), so a bank's keymaps are tuned for a specific output rate, which
+ * is given by the bank's sampleRate (44100 for the N64 General MIDI bank).  The written bank's sampleRate is set to
+ * outputRate.  Notes which require more than the synthesizer's maximum pitch ratio (2.0) are reported in `warnings`,
+ * these play flat.
  */
 class Json2Ins {
     _bank;
@@ -23,17 +38,37 @@ class Json2Ins {
     _filtersEnabled = false;
     _output = null;
     _keepPercussionProgramChanges;
+    _includeAllSelectedInstruments;
+    _outputRate;
+    /** pitch adjustment in cents applied to every keymap when retuning for the output rate */
+    _retuneCents = 0;
+
+    /** Descriptions of notes in the filtered MIDI files which exceed the maximum pitch of the synthesizer */
+    warnings = [];
 
     constructor(bankData, options = {}) {
         this._bank = bankData;
         this._keepPercussionProgramChanges = options.keepPercussionProgramChanges ?? false;
+        this._includeAllSelectedInstruments = options.includeAllSelectedInstruments ?? true;
+        this._outputRate = options.outputRate ?? null;
+
+        if (this._outputRate !== null) {
+            if (!Number.isInteger(this._outputRate) || this._outputRate <= 0) {
+                throw new Error(`outputRate must be a positive integer, found: ${this._outputRate}`);
+            }
+
+            // a voice playing at a pitch ratio of 1.0 consumes samples at the output rate, so a lower output rate needs a
+            // proportionally higher pitch to produce the same note
+            const bankRate = this._bank.bank.sampleRate ?? this._outputRate;
+            this._retuneCents = 1200 * Math.log2(bankRate / this._outputRate);
+        }
     }
 
     static load(path, options = {}) {
         return new Json2Ins(JSON.parse(fs.readFileSync(path, "utf8")), options);
     }
 
-    /** Marks the bank objects needed to play all notes in the supplied type 0 MIDI file. */
+    /** Marks the bank objects needed to play all notes, and the instruments selected, in the supplied type 0 MIDI file. */
     filterMidiFile(midiPath) {
         const midiFile = MidiFile.load(midiPath);
 
@@ -43,6 +78,7 @@ class Json2Ins {
 
         const bank = this._bank.bank;
         const channelPrograms = new Array(16).fill(0);
+        const clampedNotes = new Map();
 
         if (Object.hasOwn(bank, "percussionDefault")) {
             channelPrograms[PercussionChannel] = bank.percussionDefault;
@@ -54,12 +90,29 @@ class Json2Ins {
             }
 
             if (event.isNoteOn) {
-                this._addNote(channelPrograms[event.channel], event.data[0], event.data[1]);
+                const program = channelPrograms[event.channel];
+                const pitchCents = this._addNote(program, event.data[0], event.data[1]);
+
+                if (pitchCents !== null && pitchCents > MaxPitchCents) {
+                    const instrument = this._bank.instruments[this._findInstrument(program)].name;
+                    const clamped = clampedNotes.get(instrument) ?? {count: 0, maxCents: 0};
+                    clamped.count += 1;
+                    clamped.maxCents = Math.max(clamped.maxCents, pitchCents - MaxPitchCents);
+                    clampedNotes.set(instrument, clamped);
+                }
             }
 
             if (event.isProgramChange && (event.channel !== PercussionChannel || this._keepPercussionProgramChanges)) {
                 channelPrograms[event.channel] = event.data[0];
+
+                if (this._includeAllSelectedInstruments) {
+                    this._filters.instruments.add(this._findInstrument(event.data[0]));
+                }
             }
+        }
+
+        for (const [instrument, clamped] of clampedNotes) {
+            this.warnings.push(`${path.basename(midiPath)}: ${clamped.count} note(s) using instrument ${instrument} exceed the maximum pitch and will play up to ${(clamped.maxCents / 100).toFixed(1)} semitones flat`);
         }
     }
 
@@ -103,6 +156,7 @@ class Json2Ins {
         throw new Error(`Instrument ${program} not present`);
     }
 
+    /** Marks the objects needed to play a note, returns the pitch of the note relative to the sample in cents, or null if no sound plays it */
     _addNote(program, note, velocity) {
         const instrumentIndex = this._findInstrument(program);
         const instrument = this._bank.instruments[instrumentIndex];
@@ -117,9 +171,30 @@ class Json2Ins {
                 this._filters.sounds.add(soundIndex);
                 this._filters.keymaps.add(sound.keymap);
                 this._filters.envelopes.add(sound.envelope);
-                return;
+
+                const retuned = this._retunedKeymap(keymap);
+                return (note - retuned.keyBase) * 100 + retuned.detune;
             }
         }
+
+        return null;
+    }
+
+    /** Returns the keymap adjusted for the output rate.  detune is kept within the +/- 50 cent range supported by ic */
+    _retunedKeymap(keymap) {
+        if (this._retuneCents === 0) {
+            return keymap;
+        }
+
+        const cents = keymap.detune + this._retuneCents;
+        const semitones = Math.round(cents / 100);
+        const retuned = Object.assign({}, keymap, {keyBase: keymap.keyBase - semitones, detune: Math.round(cents - semitones * 100)});
+
+        if (retuned.keyBase < 0 || retuned.keyBase > 127) {
+            throw new Error(`keymap ${keymap.name}: keyBase ${keymap.keyBase} is out of range after retuning for an output rate of ${this._outputRate}`);
+        }
+
+        return retuned;
     }
 
     _shouldWrite(index, filterSet, serializedSet) {
@@ -169,7 +244,7 @@ class Json2Ins {
             return;
         }
 
-        const keymap = this._bank.keymaps[keymapIndex];
+        const keymap = this._retunedKeymap(this._bank.keymaps[keymapIndex]);
         this._objectStart("keymap", keymap.name);
         this._writeIntegerItems(keymap, new Set(["name"]));
         this._objectEnd();
@@ -254,6 +329,10 @@ class Json2Ins {
                 if (this._serialized.instruments.has(bank.percussionDefault)) {
                     this._writeItemLine(key, this._bank.instruments[bank.percussionDefault].name);
                 }
+            }
+            else if (key === "sampleRate" && this._outputRate !== null) {
+                // the keymaps have been tuned for the output rate
+                this._writeItemLine(key, this._outputRate);
             }
             else {
                 this._writeItemLine(key, Math.trunc(bank[key]));

@@ -3,6 +3,10 @@
 // n64_gm directory (this is set automatically in the n64_libultra container).
 
 const BankCompiler = require("../../n64_libultra/BankCompiler");
+const Json2Ins = require("../../n64_libultra/Json2Ins");
+const Reference = require("./ReferenceData");
+const { MidiFile } = require("../../n64_libultra/Midi");
+const os = require("os");
 
 const { test } = require("node:test");
 const assert = require("node:assert");
@@ -60,4 +64,45 @@ const gmReferenceExists = fs.existsSync(path.join(referenceDir, "gm", "n64_gm", 
 test("complete General MIDI bank matches reference .ctl and .tbl", {skip: gmSkipReason || (gmReferenceExists ? false : "gm reference has not been generated")}, () => {
     const result = BankCompiler.compileFile(path.join(gmDir, "n64_gm.ins"));
     assertMatchesReference(result, "gm", "n64_gm");
+});
+
+for (const bank of bankNames("music")) {
+    test(`music bank ${bank} has an instrument for every selected program`, {skip: gmSkipReason}, () => {
+        const jobDir = path.join(referenceDir, "music", bank, "job");
+        const json2ins = Json2Ins.load(path.join(gmDir, "n64_gm.json"));
+        const selected = new Set();
+
+        for (const song of Reference.bankContents("music", bank)) {
+            json2ins.filterMidiFile(path.join(jobDir, `${song}.mid`));
+            Reference.selectedPrograms(MidiFile.load(path.join(jobDir, `${song}.mid`))).forEach(program => selected.add(program));
+        }
+
+        const insPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fw64_bank_test_")), `${bank}.ins`);
+        json2ins.writeIns(insPath);
+        const instruments = Reference.ctlInstruments(BankCompiler.compileFile(insPath, gmDir).ctl);
+
+        // the sequence players dereference the instrument of every program change, an empty slot is a NULL pointer
+        for (const program of selected) {
+            assert.ok(program >= instruments.length || instruments[program] !== null, `program ${program} has no instrument`);
+        }
+    });
+}
+
+test("instruments selected without playing notes are written without sounds", {skip: gmSkipReason}, () => {
+    // erudnext 7 only plays notes with programs 46 and 101, programs 14, 60 and 73 are selected on channels which never
+    // play a note
+    const jobDir = path.join(referenceDir, "music", "musicbank1", "job");
+    const json2ins = Json2Ins.load(path.join(gmDir, "n64_gm.json"));
+    json2ins.filterMidiFile(path.join(jobDir, "erudnext 7.mid"));
+
+    const insPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "fw64_bank_test_")), "erudnext.ins");
+    json2ins.writeIns(insPath);
+    const instruments = Reference.ctlInstruments(BankCompiler.compileFile(insPath, gmDir).ctl);
+
+    for (const program of [14, 60, 73]) {
+        assert.strictEqual(instruments[program].soundCount, 0, `program ${program}`);
+    }
+    for (const program of [46, 101]) {
+        assert.ok(instruments[program].soundCount > 0, `program ${program}: instruments which play notes keep their sounds`);
+    }
 });
