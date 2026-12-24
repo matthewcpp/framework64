@@ -313,7 +313,7 @@ drum kit):
 | GM layout | v1 assumes a GM-layout SoundFont: bank 0 preset `p` is program `p`, and bank 128 preset 0 is the drum kit. No program remapping in v1. |
 | Missing presets | A program (or the drum kit) that the SoundFont doesn't define **fails the build**, naming the song and program, consistent with intended change 4. The lookup is a separate function, so a "nearest preset" fallback (option 3 in the discussion) can be added later. |
 | Layering | **Stereo pairs are mixed to mono** offline. Other overlapping layers are reduced to the **most prominent zone** (lowest attenuation, then widest range), with a per-bank warning. The kept zone's pan is the average of the merged layers' pans, so "Stereo Strings" stays centred. |
-| Encode rate | Chosen per sample: `min(source rate, pitch-limit rate, maxSampleRate)`. The pitch-limit rate keeps the zone's highest key under the 2× limit. `maxSampleRate` is an optional per-bank setting with no default cap. |
+| Encode rate | **Revised during step 4:** `min(source rate, maxSampleRate)`, where `maxSampleRate` is an optional per-bank setting that **defaults to the output rate (32000)**. Rates are never lowered for the pitch limit; notes above it clamp flat, with the existing warning. The original plan computed the pitch limit from every zone's full key range. That would have cut about 20% of GeneralUser's GM samples, 103 of them below half their rate (`Trumpet-B5` 44.1 kHz → 7.2 kHz), because zones usually stretch up to key 127. With the 32 kHz cap, none of the 4,696 notes in the 8 example songs clamp; without any cap, 144 Orchestral Harp notes clamp, by up to 3.7 semitones. The cap also anti-aliases (the synthesizer can't reproduce anything above 16 kHz) and saves ROM. |
 | Fidelity in v1 | **Core only:** key and velocity ranges, root key and tuning (`overridingRootKey`, `coarseTune`, `fineTune`, `pitchCorrection`), `scaleTuning`, loops (`sampleModes`, with the loop and address offset generators), `initialAttenuation`, `pan`, and the volume envelope. Everything else is ignored. LFOs, filters and the bend-range modulator are areas to explore later, see below. |
 | SF2 reader | Our own, in `pipeline/n64_libultra`, with no npm dependency. (The npm registry is also blocked from the assistant's sandbox.) |
 | Budget | v1 reports sizes only: `.ctl` (RAM) and `.tbl` (ROM) per bank and per instrument, with a warning when `.ctl` exceeds 64 KB. Nothing is dropped automatically. |
@@ -344,36 +344,28 @@ drum kit):
 and instruments with their zones and generators, plus sample headers. Sample PCM is read lazily from the `smpl` offset,
 so a 148 MB file isn't copied around.
 
-**Zone flattening (`Sf2Bank.js`):** for each preset, every preset zone is intersected with every instrument zone of
-its instrument. Generators combine per the SF2 spec: instrument values are absolute (global zone, then local), preset
-values are *added* (global zone, then local), and key and velocity ranges intersect. This produces a list of
-candidate sounds, each with a key range, velocity range and sample.
-- **Stereo:** a left zone and its linked right zone become one sound that mixes both samples, provided they have the same
-  rate and length. Otherwise only the left sample is kept, with a warning.
-- **Layers:** the key/velocity plane is split into rectangles at every range boundary. For each rectangle, the most
-  prominent candidate is kept and its pan is averaged as described above. Adjacent rectangles with the same result are
-  merged back together. This guarantees **sorted, non-overlapping** keymaps, which `__n_lookupSoundQuick`'s binary
-  search requires.
-- **`scaleTuning` ≠ 100:** the zone is split into one keymap per key, with `keyBase` and detune computed so that key
-  plays at the pitch the SF2 asks for.
-- **Validation:** `keyBase` 0–127, `detune` within ±50, the sort and overlap check, and the per-key pitch limit
-  (warned about, as today).
+**Bank conversion (`Sf2Bank.js`):** see step 4 for the implemented details.
+- **Zone flattening:** for each preset, every preset zone is intersected with every instrument zone of its
+  instrument. Generators combine per the SF2 spec: instrument values are absolute (global zone, then local), preset
+  values are *added* (global zone, then local), and key and velocity ranges intersect.
+- **Layout:** the keyboard is split into **key columns** at every zone boundary, and each column into velocity layers.
+  Each cell keeps one sound: stereo pairs are mixed, then the most prominent layer is chosen and the pans are averaged.
+  Adjacent cells and columns that play the same way are merged.
+- **`scaleTuning` ≠ 100:** the column is split into one keymap per key.
 
-**Keymaps and encode rate:** for an encode rate `R'`, root key `K` and fine tune `F` cents (with `pitchCorrection`,
-`coarseTune` and `fineTune` folded into `F`):
+**Keymaps:** for an encode rate `R'`, root key `K` and tuning `F` cents (`pitchCorrection`, `coarseTune` and
+`fineTune` folded together):
 - `c = F + 1200 × log2(R' / 32000)`;
 - `keyBase = K − round(c / 100)` and `detune = round(c − 100 × round(c / 100))`.
 
-`R'` is the minimum of the source rate, `maxSampleRate`, and `2 × 32000 × 2^((K − keyMax) / 12)`, where `keyMax` is
-taken over **every** zone in the SoundFont that uses the sample, not just the filtered ones. That keeps the cache key
-deterministic.
-
-**Envelope, volume and pan** (unchanged from the earlier proposal):
-- `attackTime = delay + attack`, `decayTime = hold + decay`, and `releaseTime = release`, all converted from timecents
-  to µs;
+**Envelope, volume and pan:**
+- `attackTime = delay + attack`;
+- `decayTime = hold + decay × sustain / 1000`, because the SF2 decay time is for a 100 dB change;
+- `releaseTime = release`;
+- all times are converted from timecents to µs, and key-scaled hold and decay are evaluated at each key range's middle
+  key;
 - `decayVolume = 127 × 10^(−sustain / 200)`;
-- `sampleVolume` comes from `initialAttenuation`, starting from the spec formula `10^(−cB / 200)` and adjusted by ear
-  if needed;
+- `sampleVolume = 127 × 10^(−initialAttenuation / 200)`, the spec formula, to be adjusted by ear in step 7 if needed;
 - `samplePan` maps −500…500 onto 0–127, with 64 as centre.
 
 **Sample extraction:**
@@ -446,8 +438,66 @@ renamed), so two music banks, or an interrupted build, can't leave a half-writte
    - Tests: `Sf2File.test.js`, using the in-memory builder `tests/n64_libultra/Sf2Writer.js`. With
      `FW64_TEST_SOUNDFONT` set, it also checks a real General MIDI SoundFont. For GeneralUser GS 1.471 that includes
      its known counts and preset names.
-4. **Bank conversion:** `Sf2Bank.js` (flattening, stereo, layers, `scaleTuning`, keymaps, encode rate, envelopes,
-   sorting and validation, missing-preset failure), with unit tests on synthetic SoundFonts.
+4. **Bank conversion.** *Status: complete. The unit tests pass on the host, and the real-SoundFont tests pass with
+   both GeneralUser GS and FluidR3_GM2-2. The user verified it in the n64_libultra container:
+   `scripts/n64_libultra/check_audio.sh` (including the GM `Json2Ins` reference tests, which show the percussion fix
+   leaves GM output unchanged), and `Sf2Bank.test.js` plus `Sf2File.test.js` with `FW64_TEST_SOUNDFONT` set to
+   GeneralUser GS.*
+   - `Sf2Bank.convert(sf2, {outputRate, maxSampleRate})` returns `{bank, samples, warnings}`.
+     - `bank` is bank JSON in the `n64_gm.json` format, so `Json2Ins` uses it unchanged; `bank.sampleRate` is the
+       output rate, so nothing is retuned.
+     - Each sound's `use` is a virtual file name: `sf<sample>[_<linked>]_r<rate>[_loop][_o<hash>].aifc`.
+     - `samples` maps each name to `{sample, linkedSample, linkedStart, start, end, loop, sourceRate, encodeRate}`,
+       which step 5 extracts. Points are positions in the SoundFont's sample data.
+   - **Presets:**
+     - Bank 0 programs become instruments `p<program>_<name>`, and bank 128 preset 0 becomes `drums_<name>`
+       (`percussionDefault`). Other banks are ignored.
+     - Duplicates get a warning and only the first is used.
+     - A program the SoundFont lacks fails in `Json2Ins`, naming the song.
+   - **Generators:**
+     - instrument defaults, overridden by the instrument's global zone, then its local zone;
+     - preset values (global, then local) are added;
+     - instrument-only generators are ignored at preset level;
+     - values are clamped to the spec ranges.
+   - **Layout:** key columns at every zone boundary, each with velocity layers. Within a cell:
+     - linked L/R samples with the same rate, length and relative loop are mixed;
+     - then the lowest-attenuation layer is kept, with ties going to the larger zone, then file order;
+     - the pan is the average of every layer in the cell.
+     Adjacent cells and columns that play the same way (compared by content, not by zone) are merged. A column
+     containing a `scaleTuning` ≠ 100 layer is split into one keymap per key, for **all** of its layers, so every
+     layer in a column keeps the same key range.
+   - **`keyBase`** may be 0–**255**: it's a `u8`, and both sequence players compute `(key − keyBase) × 100` as an
+     `int`. FluidR3's Gun Shot needs 128. Values outside that range are clamped, with a warning.
+   - **Loops:** `sampleModes` 1 and 3 loop (3 is played as 1). An invalid loop plays one-shot, with a warning. Address
+     offsets are applied, and add a hash to the sample name.
+   - **Warnings:**
+     - one per preset that reduced layers;
+     - one per preset with stereo samples that couldn't be paired: FluidR3's synth saws have L/R loops 2 points apart,
+       so they're played as separate layers and reduced to one, centred;
+     - invalid loops and ranges.
+   - `Sf2Bank.lookupSound` is a port of `__n_lookupSoundQuick`. The tests check, for every instrument, every
+     key/velocity pair against a brute-force scan, including the real SoundFonts.
+   - **`Json2Ins` percussion fix:** channel 10 now starts on a percussion marker that selects `percussionDefault`.
+     Previously it reused the drum kit's *instrument index* as a program number, which only worked because the GM
+     bank's kit is at index 128. A missing program's error now names the song.
+   - **Results:**
+
+     | | GeneralUser GS | FluidR3_GM2-2 |
+     |---|---|---|
+     | Full conversion | ~35 ms; 4,350 sounds, 865 envelopes, 707 samples, 71 warnings (68 layer reductions, 3 invalid loops) | ~35 ms; 7,616 sounds, 845 samples, 55 warnings |
+     | Clamped notes in the example songs | 0 | 2 in `runnyeye` (Slow Strings, up to 1 semitone flat) |
+
+     After `Json2Ins` filtering with GeneralUser, the estimated `.tbl` sizes are:
+
+     | Bank | Instruments | Sounds | Samples | `.tbl` | GM `.tbl` |
+     |---|---|---|---|---|---|
+     | `musicbank1` | 15 | 122 | 65 | ~1.45 MB | 641 KB |
+     | `musicbank2` | 18 | 57 | 37 | ~620 KB | 288 KB |
+     | `bomb_omb_music` | 8 | 49 | 41 | ~690 KB | 400 KB |
+   - **Tests:**
+     - `Sf2Bank.test.js` (19 synthetic tests, plus 2 with `FW64_TEST_SOUNDFONT`);
+     - three `Json2Ins.test.js` tests for the percussion fix that run without the GM bank. The drum kit test fails
+       without the fix.
 5. **Sample extraction:** `AiffWriter.js`, resampling with loop scaling, VADPCM encoding, and the encoded-sample
    cache. This step starts with the `vadpcm_enc` loop experiment.
 6. **Integration:**
@@ -466,8 +516,13 @@ In rough order of expected benefit:
 2. **Map LFOs** onto libultra's per-instrument vibrato and tremolo.
 3. **Read the bend-range modulator** (pitch wheel sensitivity), instead of assuming 200 cents.
 4. **Mix overlapping layers** offline, instead of keeping one.
-5. **Fall back to the nearest preset** for programs the SoundFont doesn't define.
-6. **Enforce a size budget,** by lowering rates or dropping velocity layers to fit.
+5. **Lower encode rates for the pitch limit,** if high notes clamp audibly. In this order:
+   - first, compute the limit from the SoundFont's full key ranges, but never go below a floor such as
+     `max(source / 2, 16 kHz)`;
+   - then, compute it from the notes the songs actually play. `Json2Ins` would report each sound's highest played key,
+     and the used samples are retuned in a second pass.
+6. **Fall back to the nearest preset** for programs the SoundFont doesn't define.
+7. **Enforce a size budget,** by lowering rates or dropping velocity layers to fit.
 
 ### Follow-ups
 - **Desktop:** render MIDI with the same SoundFont (for example fluidsynth in the desktop pipeline) and retire the
@@ -487,6 +542,12 @@ These come from the libnaudio and NuSystem source, copied out under `build_n64_l
   - It goes left when `key < keyMin`, or when `vel < velocityMin && key <= keyMax`, and right otherwise.
   - So an instrument's sounds must be **sorted by key range, and by velocity range within the same key range, with no
     overlaps**, or some notes will silently find no sound.
+  - **That isn't sufficient on its own:** every velocity layer that shares keys must have the **same key range**
+    (key columns).
+    - Counter-example: A = keys 0–60 at velocity 1–64, B = keys 0–40 at velocity 65–127, C = keys 41–60 at velocity
+      65–127. These are sorted and don't overlap, but key 50 at velocity 10 isn't found. The search tests B, goes
+      right, then tests C and goes left past A.
+    - `Sf2Bank` therefore builds key columns.
   - The GM bank satisfies this. `Json2Ins` uses a linear search, so it won't catch a violation.
   - This probably explains why the IRIX `ic` reordered sounds. The SFX bank is unaffected, because the sound player
     indexes `soundArray` directly.

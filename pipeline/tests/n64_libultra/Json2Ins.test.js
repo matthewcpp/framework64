@@ -75,6 +75,57 @@ function writeSingleNoteMidi(program, note) {
     return midiPath;
 }
 
+/** Writes a type 0 MIDI file which plays a single note on a channel (0 based) without selecting a program */
+function writeChannelNoteMidi(channel, note) {
+    const events = Buffer.from([0x00, 0x90 | channel, note, 0x64, 0x60, 0x80 | channel, note, 0x00, 0x00, 0xff, 0x2f, 0x00]);
+    const header = Buffer.from([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0, 96, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, events.length]);
+    const midiPath = path.join(fs.mkdtempSync(path.join(require("os").tmpdir(), "fw64_json2ins_test_")), "drums.mid");
+    fs.writeFileSync(midiPath, Buffer.concat([header, events]));
+    return midiPath;
+}
+
+/** A bank whose drum kit is instrument 0, while program 0 is instrument 1 */
+function drumsFirstBank() {
+    const sound = (name, keymap) => ({name: name, use: `${name}.aifc`, pan: 64, volume: 127, envelope: 0, keymap: keymap});
+    return {
+        envelopes: [{name: "env", attackTime: 0, attackVolume: 127, decayTime: 0, decayVolume: 127, releaseTime: 0}],
+        keymaps: [
+            {name: "drum_key", detune: 0, keyBase: 36, keyMax: 127, keyMin: 0, velocityMax: 127, velocityMin: 0},
+            {name: "piano_key", detune: 0, keyBase: 60, keyMax: 127, keyMin: 0, velocityMax: 127, velocityMin: 0}
+        ],
+        sounds: [sound("drum", 0), sound("piano", 1)],
+        instruments: [
+            {name: "Drums", volume: 127, pan: 64, sounds: [0]},
+            {name: "Piano", volume: 127, pan: 64, sounds: [1]}
+        ],
+        bank: {name: "TestBank", sampleRate: 32000, percussionDefault: 0, instruments: [{program: 0, instrument: 1}]}
+    };
+}
+
+test("percussion notes use the drum kit even when its index matches a program", () => {
+    const json2ins = new Json2Ins(drumsFirstBank());
+    json2ins.filterMidiFile(writeChannelNoteMidi(9, 36));
+    const ins = json2ins.toIns();
+
+    assert.match(ins, /^instrument Drums$/m);
+    assert.match(ins, /^    percussionDefault = Drums;$/m);
+    assert.doesNotMatch(ins, /^instrument Piano$/m);
+});
+
+test("melodic notes use the program's instrument when the drum kit's index matches the program", () => {
+    const json2ins = new Json2Ins(drumsFirstBank());
+    json2ins.filterMidiFile(writeChannelNoteMidi(0, 60));
+    const ins = json2ins.toIns();
+
+    assert.match(ins, /^instrument Piano$/m);
+    assert.doesNotMatch(ins, /^instrument Drums$/m);
+});
+
+test("selecting a program which is not in the bank fails and names the song", () => {
+    const json2ins = new Json2Ins(drumsFirstBank());
+    assert.throws(() => json2ins.filterMidiFile(writeSingleNoteMidi(5, 60)), /note\.mid: program 5 is not in the instrument bank/);
+});
+
 test("keymaps are retuned for the audio output rate", {skip: gmSkipReason}, () => {
     const midiPath = writeSingleNoteMidi(46, 76); // harp, E5
     const json2ins = Json2Ins.load(path.join(gmDir, "n64_gm.json"), {outputRate: 32000});
