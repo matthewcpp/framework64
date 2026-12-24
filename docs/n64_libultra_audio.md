@@ -5,7 +5,7 @@ This document records how we decided to retire the
 Docker image) and fold its work into the n64_libultra pipeline. It covers what we investigated, what we
 found, and what we decided along the way. It is updated at the end of each phase.
 
-Status: **Phase 0 and Phase 1 complete. Intended changes 1–5 complete. Retiring the container repo is pending. Phase 3 (runtime): step 0 (findings recorded) complete; step 1 (sound player) complete; step 2 (music player) complete; step 3 (bank loading) complete; step 4 to do.**
+Status: **Phase 0 and Phase 1 complete. Intended changes 1–5 complete. Retiring the container repo is pending. Phase 3 (runtime fixes) complete. Open follow-ups: Step 3b (reclaim audio memory), retiring the container repo, and the SoundFont custom bank phase.**
 
 ## Background: the original architecture
 
@@ -255,20 +255,124 @@ change at all. A different rate (22050 to save RSP time, or 44100 for fidelity) 
   and no retuning).
 
 ## Future phase: custom instrument banks from SoundFonts
-Noted at the user's request, not yet planned in detail. The N64 General MIDI bank's single-sample instruments (for
-example the harp stretched about four octaves) and its sound choices (program 101 is a goblin effect) limit how
-faithfully songs can sound. A converter from **SoundFont (`.sf2`)** to the existing JSON bank description would reuse
-`Json2Ins`, `BankCompiler` and the encoders. With it, keymaps would be computed from each sample's root key, fine tune
-and sample rate for the output rate, so the tuning would always be correct by construction. Topics to work out:
-- mapping SF2 zones to keymaps;
-- approximating SF2 envelopes with libultra's attack/decay/release;
-- what can't be represented (filters, modulators, layered zones);
-- writing AIFF files with loop markers so `vadpcm_enc` emits `VADPCMLOOPS`;
-- the 2× pitch limit and the ±50 cent `detune` range;
-- ROM budgets and SoundFont licences (GM SoundFonts are 30–150 MB).
+*Status: not started. Requested by the user after Phase 3, as a future phase. This section collects everything worked
+out so far, so it can be picked up in a new session.*
 
-The same AIFF loop writing would allow exact resampling of the General MIDI samples whose keymaps exceed the pitch
-limit at 32 kHz.
+### Why
+The N64 General MIDI bank limits how faithfully songs sound:
+- **Single-sample instruments stretched far from their recorded pitch.** The harp is one 16 kHz sample played from
+  note 46 to 82 against `keyBase` 93, and every pad (programs 88–95, 98) is a single sample.
+- **Some sound choices don't match General MIDI.** Program 101 is a goblin sound effect, where GarageBand plays a
+  "Wave Space" pad.
+
+`erudnext 7` (`musicbank1`) shows both problems and is a good acceptance test. Multi-sampled SoundFont instruments
+would fix them, and keymaps computed from each sample's metadata would make the tuning correct by construction.
+
+### What already exists to build on
+- **JSON bank description:** the format of `n64_gm.json` (envelopes, keymaps, sounds, instruments, bank).
+  - `bank.instruments` maps a GM `program` to an instrument index, and `bank.percussionDefault` gives the drum kit's
+    instrument index (128).
+  - `bank.sampleRate` is the output rate the keymaps are tuned for. `Json2Ins` retunes from it to
+    `N64Defs.AudioOutputRate` (32000).
+  - **A SoundFont converter should produce this same JSON**, so everything downstream is reused.
+- **`Json2Ins.js`:**
+  - filters the bank to the instruments the songs actually use (per music bank);
+  - includes an empty instrument for every selected program (no NULL slots);
+  - ignores program changes on channel 10;
+  - retunes, and warns about notes over the 2× pitch limit.
+- **`BankCompiler.js`** writes `.ctl`/`.tbl` from an `.ins` file plus `.aifc` samples:
+  - it reads the codebook and the first loop from the AIFC `VADPCMCODES`/`VADPCMLOOPS` chunks;
+  - the `.ins` `loopCount` overrides the loop count;
+  - it **keeps sounds in `.ins` order** (see the sorting requirement below).
+- **`AudioTools.js`:** `convertToAiff` (ffmpeg, mono 16-bit, optional `-ar`), `tableDesign`, `vadpcmEncode`.
+  `AudioBankBuilder.buildSoundBank` shows the encode chain.
+- **Integration point:** `AudioBankBuilder.buildMusicBank` always uses the GM bank (`generalMidiDirectory()`, i.e.
+  `FW64_N64_GM_DIR`). A custom bank needs a manifest option on `musicBanks` entries (for example
+  `"instrumentBank": "path/to/bank.sf2"`), with the GM bank as the default.
+- **Tests:** the helpers in `pipeline/tests/n64_libultra/ReferenceData.js` (`ctlInstruments`, `selectedPrograms`) and
+  the synthetic MIDI writer in `Json2Ins.test.js`.
+
+### Runtime facts the design must respect
+These come from the libnaudio and NuSystem source, copied out under `build_n64_libultra/libsrc/`.
+- **Playback speed = output rate (32000) × pitch ratio.** For music, the ratio is
+  `2^(((key − keyBase) × 100 + detune) / 1200)`, from the keymap alone. Neither the sample's rate nor the bank's
+  `sampleRate` is used.
+- **Computing a keymap** for a sample with rate `R`, root key `K` and fine tune `F` cents (SF2 `originalPitch` /
+  `overridingRootKey` and `pitchCorrection` / `fineTune`), so that note `n` plays at the right pitch:
+  - total cents = `(n − K) × 100 + F + 1200 × log2(R / 32000)`;
+  - so `keyBase = K − round(c / 100)` and `detune = round(c − 100 × round(c / 100))`, where
+    `c = F + 1200 × log2(R / 32000)`;
+  - `detune` must stay within ±50, and `keyBase` within 0–127.
+  - Alternatively, emit keymaps for 44100 Hz with `bank.sampleRate = 44100`, and let the existing `Json2Ins` retune
+    handle the rest.
+- **Pitch limit:** the resampler clamps the ratio at `MAX_RATIO` (≈ 1.99996). Every key in a zone must satisfy
+  `(keyMax − keyBase) × 100 + detune ≤ 1200`. A sample can be **resampled down** to gain headroom (and save ROM): at
+  encode rate `R'`, the top key needs `R' ≤ 2 × 32000 × 2^((K − keyMax) / 12)`. Choose `R'` per sample within that limit.
+- **Sorting requirement:** `__n_lookupSoundQuick` (`n_seqplayer.c`) picks a note's sound with a **binary search**
+  over the instrument's `soundArray`.
+  - It goes left when `key < keyMin`, or when `vel < velocityMin && key <= keyMax`, and right otherwise.
+  - So an instrument's sounds must be **sorted by key range, and by velocity range within the same key range, with no
+    overlaps**, or some notes will silently find no sound.
+  - The GM bank satisfies this. `Json2Ins` uses a linear search, so it won't catch a violation. A converter (or
+    `BankCompiler`) should sort and validate.
+  - This probably explains why the IRIX `ic` reordered sounds. The SFX bank is unaffected, because the sound player
+    indexes `soundArray` directly.
+- **One sound per note:** each note plays exactly one `ALSound`, so SF2 layered zones (several zones sounding at once)
+  have to be reduced to one.
+- **Envelope:** `ALEnvelope` has `attackTime`, `attackVolume`, `decayTime`, `decayVolume` and `releaseTime` (times in
+  microseconds, volumes 0–127).
+- **Per-sound and per-instrument settings:** `samplePan`/`sampleVolume` per sound. Per instrument: volume, pan,
+  priority, bend range (default 200 cents), and tremolo/vibrato type, rate, depth and delay.
+- **Limits:** 24 sequence voices (`NU_AU_SEQ_VOICE_MAX`) and 32 physical voices.
+  - `.ctl` data is held in RAM, in framework64's 512 KB heap since Phase 3 step 3; for scale, the full GM bank's `.ctl`
+    is 54 KB.
+  - `.tbl` sample data stays in ROM and is streamed by DMA.
+  - Sequences are limited to 32 KB each.
+
+### SF2 → JSON mapping (proposed)
+- **Presets:** bank 0 presets map to GM programs (`bank.instruments`); bank 128 preset 0 maps to the drum kit
+  (`percussionDefault`). Each preset zone's instrument zones become sounds with keymaps (`keyRange`/`velRange`
+  generators).
+- **Envelopes:** SF2 times are timecents (`seconds = 2^(tc / 1200)`) and sustain is an attenuation in centibels.
+  - `attackTime = delayVolEnv + attackVolEnv`, `attackVolume = 127`;
+  - `decayTime = holdVolEnv + decayVolEnv`, `decayVolume = 127 × 10^(−sustainVolEnv / 200)`;
+  - `releaseTime = releaseVolEnv`.
+- **Volume and pan:** `initialAttenuation` gives `sampleVolume`; `pan` (−500…500) gives `samplePan` (0–127,
+  64 = centre).
+- **Loops:** `sampleModes` 1 or 3 means looped, using the sample header's `startloop`/`endloop`. The other modes are
+  one-shot.
+- **Stereo samples:** linked left/right pairs have to be mixed or reduced to mono.
+- **Cannot be represented:** filters (`initialFilterFc`/`Q`), modulators, modulation envelopes, and exclusive classes.
+  LFOs could roughly map onto libultra's tremolo and vibrato.
+
+### New pipeline work needed
+- **An SF2 reader in JS** (a RIFF `sfbk`: `INFO`, `sdta/smpl` 16-bit PCM, and `pdta` with
+  `phdr/pbag/pmod/pgen/inst/ibag/imod/igen/shdr`). It's simple enough to write ourselves; if an npm package is used
+  instead, check its licence and maintenance first.
+- **Writing AIFF files with loop markers** (`MARK` plus `INST` sustain loop), so that `vadpcm_enc` emits
+  `VADPCMLOOPS`. ffmpeg doesn't write loop markers, so write the AIFF in JS from the PCM, or patch ffmpeg's output.
+  - Check `vadpcm_enc -l min_loop_length` and how it aligns loops to 16-sample ADPCM frames.
+  - Loop points must be scaled when a sample is resampled.
+  - The same work would allow exact resampling of the GM samples that exceed the pitch limit at 32 kHz (761 keys).
+- **Per-song size budgeting:** `Json2Ins` already filters by song. Report the `.ctl`/`.tbl` size per bank, and
+  optionally drop or downsample zones to fit a ROM budget.
+- **Validation:** sorted, non-overlapping keymaps per instrument; `detune`/`keyBase` ranges; the pitch limit, using the
+  existing warnings.
+
+### Smaller stepping stone (discussed)
+Custom banks from **user-supplied samples plus a small JSON bank**, for example a harp and a pad bounced from
+GarageBand at a few pitches each. It needs the keymap computation, sorting, loop-marker AIFF writing and the manifest
+option, but no SF2 parser, so it's a natural first step that SF2 support builds on.
+
+### Open questions for the user
+- Which SoundFont to target, and its licence. GeneralUser GS, FluidR3_GM and MuseScore_General are common GM sets;
+  check each licence before use.
+- The ROM budget for music samples.
+- Whether to keep the N64 GM bank as the default.
+- The per-sample rate policy: the source rate, a fixed cap, or chosen automatically from the pitch limit.
+
+### Related work and ordering
+Step 3b (reclaiming audio memory) frees RAM for larger `.ctl` data, so it may be worth doing first.
 
 ## Phase 3: runtime fixes (`src/framework64/n64_libultra/audio.c`)
 
@@ -309,6 +413,8 @@ bugs the user saw come from how those wrappers behave:
 - Verification is manual, using the existing examples on an emulator and hardware.
 
 ### Steps
+All steps are complete; each was verified manually by the user and committed separately.
+
 0. Record these findings and decisions. *(done)*
 1. Sound player: own slot table with STARTING/PLAYING states, deferred stop, unique handles.
 2. Music player: state machine (STOPPED / PENDING / STARTING / PLAYING) that loads a sequence only once the player is
@@ -407,6 +513,28 @@ step 1 and step 2 behaviour. Everything behaved as expected.*
   otherwise overflow. Step 4 adds the same check at build time.
 - **Result:** bank memory comes from framework64's 512 KB heap and is reused. The audio heap now only holds n_audio's
   fixed allocations from `nuAuInit` (reclaiming those is the Step 3b follow-up).
+
+### Step 4: pipeline sequence check, desktop consistency and API documentation
+*Status: complete. The user verified it: the pipeline tests (on the host and in the container), a desktop build of
+`audio_banks` (same track doesn't restart, music bank switching, sound play and stop), and an N64 rebuild as a sanity
+check.*
+- **Pipeline:**
+  - `N64Defs.SequenceBufferSize = 0x8000` matches the sequence buffer allocated by `nuAuInit`.
+  - `SequenceBank.create`/`writeFile` take `maxSequenceSize`, and `AudioBankBuilder.buildMusicBank` passes the buffer
+    size. A song whose compressed sequence, padded to 8 bytes, exceeds 32 KB fails the build and names the file.
+    (The runtime check added in step 3 still guards ROMs built some other way.)
+  - The largest example sequence is 4,747 bytes.
+  - Unit test: `MidiTools.test.js`.
+- **Desktop (`src/framework64/desktop/audio.cpp`):**
+  - `play_music` on the track that's already playing does nothing (`setCurrentMusicTrack` returns early while
+    `Mix_PlayingMusic()`), matching N64 and `audio.h`.
+  - `loadMusicBankAsset` compared the new path against `sound_bank_path` instead of `music_bank_path`.
+  - A `-1` sound handle is ignored by `stop_sound` and reports STOPPED. SDL_mixer treats channel -1 as *all channels*,
+    so stopping an unplayable sound previously stopped every sound, and its status reported PLAYING.
+- **`src/framework64/audio.h`:** documents what the loads return and how they replace banks (including the N64 wait),
+  the sound handles (`-1` means not played; unique on N64; desktop channels can be reused), immediate STOPPED after
+  stop, `play_music` doing nothing for the current track (restart with stop then play), music status from request to
+  end (and looping by polling it), the volume range, and the playback speed semantics (N64 only for now).
 
 ## Plan
 

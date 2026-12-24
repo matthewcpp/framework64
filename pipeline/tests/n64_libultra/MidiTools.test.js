@@ -61,3 +61,11 @@ test("sequence data already aligned to 8 bytes is not padded", () => {
     assert.strictEqual(sequenceBank.readInt32BE(4), 16);
     assert.strictEqual(sequenceBank.readInt32BE(8), 16);
 });
+
+test("sequences larger than the maximum sequence size are rejected", () => {
+    // sizes are checked after padding to 8 bytes
+    assert.doesNotThrow(() => SequenceBank.create([Buffer.alloc(32768)], {maxSequenceSize: 32768}));
+    assert.doesNotThrow(() => SequenceBank.create([Buffer.alloc(32761)], {maxSequenceSize: 32768}));
+    assert.throws(() => SequenceBank.create([Buffer.alloc(32769)], {maxSequenceSize: 32768, names: ["big.cmp"]}), /big\.cmp is 32776 bytes when compressed, the maximum sequence size is 32768 bytes/);
+    assert.throws(() => SequenceBank.create([Buffer.alloc(16), Buffer.alloc(40000)], {maxSequenceSize: 32768}), /sequence 1 is 40000 bytes/);
+});

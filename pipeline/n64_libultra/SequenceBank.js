@@ -1,4 +1,5 @@
 const fs = require("fs");
+const path = require("path");
 
 const SequenceFileRevision = 0x5331; // "S1"
 const Alignment = 8;
@@ -12,14 +13,32 @@ const Alignment = 8;
  *
  * Note: the reference files used to verify this did not contain a sequence whose size was already a multiple of
  * 8 bytes, these are written without padding.
+ *
+ * options.maxSequenceSize rejects sequences whose padded size exceeds it.
  */
 class SequenceBank {
-    static writeFile(destPath, sequencePaths) {
-        fs.writeFileSync(destPath, SequenceBank.create(sequencePaths.map(sequencePath => fs.readFileSync(sequencePath))));
+    static writeFile(destPath, sequencePaths, options = {}) {
+        const sequences = sequencePaths.map(sequencePath => fs.readFileSync(sequencePath));
+        const names = sequencePaths.map(sequencePath => path.basename(sequencePath));
+        fs.writeFileSync(destPath, SequenceBank.create(sequences, Object.assign({names: names}, options)));
     }
 
-    /** Returns a Buffer containing a sequence bank built from the supplied sequence data buffers */
-    static create(sequences) {
+    /**
+     * Returns a Buffer containing a sequence bank built from the supplied sequence data buffers.
+     * options.names may supply names for the sequences, used in error messages.
+     */
+    static create(sequences, options = {}) {
+        if (options.maxSequenceSize !== undefined) {
+            sequences.forEach((sequence, index) => {
+                const paddedSize = SequenceBank._align(sequence.length);
+
+                if (paddedSize > options.maxSequenceSize) {
+                    const name = options.names ? options.names[index] : `sequence ${index}`;
+                    throw new Error(`${name} is ${paddedSize} bytes when compressed, the maximum sequence size is ${options.maxSequenceSize} bytes`);
+                }
+            });
+        }
+
         const headerSize = 4 + 8 * sequences.length;
         const paddedHeaderSize = SequenceBank._align(headerSize);
         const header = Buffer.alloc(paddedHeaderSize, 0xff);
