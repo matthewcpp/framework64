@@ -20,8 +20,10 @@ program.parse();
 async function prepareDir(platform, mediaDirName) {
     const assetManifestFile = path.join(__dirname, "media_assets.json");
     const assetDirectory = path.resolve(path.join(__dirname, "..", "..", "assets"));
-    const outputDirectory = path.resolve(path.join(__dirname, "..", "..", "build_" + platform, "bin", "media", mediaDirName), );
+    const platformBuildDirectory = path.resolve(path.join(__dirname, "..", "..", "build_" + platform));
+    const outputDirectory = path.join(platformBuildDirectory, "bin", "media", mediaDirName);
+    const cacheDirectory = path.join(platformBuildDirectory, "cache");
 
     console.log(`>>> Prepare Media Example Dir: ${outputDirectory}`);
-    Pipeline.prepareAssets(assetManifestFile, assetDirectory, platform, outputDirectory, null);
+    Pipeline.prepareAssets(assetManifestFile, assetDirectory, platform, outputDirectory, null, cacheDirectory);
 }

@@ -388,12 +388,22 @@ indices, `R'`, the loop points and the pipeline's cache version. Entries are wri
 renamed), so two music banks, or an interrupted build, can't leave a half-written file.
 
 ### Steps
-1. **Cache directory plumbing:**
-   - `prepareAssets(..., cacheDirectory)` and `Environment.cacheDirectory`, with every platform's `Process.js` passing
-     it through;
-   - `RunInDocker` mounts it at `/cache_dir` and passes `--cache-dir` to `RunPipeline.js`;
-   - `PrepareBuiltinAssets.js` and `PrepareGameAssets.js` pass `build_<platform>/cache`;
-   - `RunPipeline.js` gets an optional `--cache-dir`; the other callers pass nothing.
+1. **Cache directory plumbing.** *Status: complete. The user verified it: `prepare_example_assets` for `audio_banks`
+   on desktop and n64_libultra, and `scripts/n64_libultra/check_audio.sh` (the tool checks plus every pipeline test
+   in the container, including the temporary cache fallback in `Pipeline.test.js`).*
+   - `prepareAssets(manifestFile, assetDirectory, platform, outputDirectory, pluginManifest, cacheDirectory = null)`
+     creates the directory if needed.
+   - Without a cache directory, a `tmp` directory is used for the run and removed afterwards, so
+     `Environment.cacheDirectory` is always valid.
+   - Every platform's process function passes it to `Environment`. `processDesktop` and `processWeb` now `await`
+     the shared desktop processor. Before this change they returned before processing finished, which lost errors and
+     would also have removed the temporary cache mid-run.
+   - `RunInDocker` creates the directory on the host, mounts it at `/cache_dir` and passes `--cache-dir /cache_dir`
+     to `RunPipeline.js`. Without a cache directory, the docker arguments are unchanged.
+   - `PrepareBuiltinAssets.js`, `PrepareGameAssets.js` and `examples/media/PrepareMediaDir.js` pass
+     `build_<platform>/cache`. `RunPipeline.js` (the data link service) takes an optional `--cache-dir`, and
+     `Pipeline.test.js` passes nothing, so it uses the temporary fallback.
+   - Tests: `RunInDocker.test.js` covers the cache mount, the argument order, and resolving relative paths.
 2. **SoundFont source:** `SoundFontSource.js` resolves paths and downloads URLs into the cache, with the `sfbk` check
    and the Google Drive handling.
 3. **SF2 reader:** `Sf2File.js`, plus a synthetic SF2 writer for the tests.
