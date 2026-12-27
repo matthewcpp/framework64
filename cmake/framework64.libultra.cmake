@@ -157,7 +157,7 @@ function(create_game)
     # configure target specific build options 
     target_include_directories(${target_name} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_directories(${target_name} PUBLIC /usr/lib/n64/nusys /usr/lib/n64)
-    target_link_libraries(${target_name} PUBLIC -lnualsgi_n -ln_audio -lnusys -lultra_rom -lnustd $ENV{N64_LIBGCCDIR}/libgcc.a)
+    target_link_libraries(${target_name} PUBLIC -ln_audio -lnusys -lultra_rom -lnustd $ENV{N64_LIBGCCDIR}/libgcc.a)
     target_link_options(${target_name} PUBLIC -T ${linkerscript_dest} -Wl,--no-check-sections ${bootcode_path} /usr/lib/n64/nusys/nusys_rom.o)
 
     # build the rom

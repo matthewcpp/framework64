@@ -898,7 +898,7 @@ check.*
   end (and looping by polling it), the volume range, and the playback speed semantics (N64 only for now).
 
 ## Follow-up: reclaiming audio memory (Step 3b)
-*Status: in progress, steps 0–2 done (2026-12-27; hardware checks pending). Requested by the user during Phase 3 step 3. Phase 3 stopped bank loads
+*Status: in progress, steps 0–3 done (2026-12-27; hardware checks pending). Requested by the user during Phase 3 step 3. Phase 3 stopped bank loads
 leaking the audio heap. This step goes further: it removes NuSystem audio (`nualsgi`) entirely, which shrinks the
 audio memory and makes it visible to the linker. The game heap then gets the free RAM. This is the first step toward
 retiring NuSystem.*
@@ -1070,6 +1070,23 @@ directly.
    - Remove `libnualsgi_n` from the linkerscript and from the link line, and `aspMain.o` from the linkerscript.
    - Fix the `libnutd` typo.
    - Add `ASSERT(_codeSegmentBssEnd <= NU_GFX_FRAMEBUFFER_ADDR)`, and update the memory map comment.
+   - *Status: complete. The user verified it 2026-12-27: no link errors, the examples run (including `spin_n64`), `nm`
+     shows no `nuAu*` or `aspMain` symbols.*
+     - **Result, `audio_banks` against the step 1 build:**
+       - `_codeSegmentEnd` went from `0x8006D130` to `0x8006C490`: code and data are 3.2 KB smaller, net of the new
+         `audio_mgr.c`.
+       - `_codeSegmentBssEnd` went from `0x8017B57C` to `0x801525A0`: `.bss` is ~164 KB smaller, from the 160 KB heap
+         reduction plus NuSystem's audio globals.
+       - **~2.24 MB** is now unused between `.bss` and the framebuffers. The old 320 KB region at `0x8033F800` is
+         part of it, and step 4 gives this space to the heap.
+     - `linkerscript.ld.in`:
+       - the `libnualsgi_n.a` `.text`/`.data`/`.rodata`/`.bss` entries and `aspMain.o` `.text`/`.data` are removed;
+       - `libnutd.a` → `libnustd.a`, so libnustd's `.bss` is no longer discarded;
+       - the `ASSERT` follows `END_NOLOAD(code)`;
+       - the header memory map mentions the audio heap and the unused gap.
+     - `cmake/framework64.libultra.cmake`: `-lnualsgi_n` is gone from the link line.
+     - Expected: code and data shrink by the size of `aspMain` (visible as a smaller `_codeSegmentEnd`), and `nm`
+       shows no `nuAu*` symbols. If `libnusys` referenced an audio symbol, the link would fail and name it.
 4. **Game heap takes the free RAM.**
    - The linkerscript defines `_fw64HeapStart` (end of `.bss`, aligned) and `_fw64HeapEnd` (the framebuffers, or
      `start + HEAP_SIZE`).
