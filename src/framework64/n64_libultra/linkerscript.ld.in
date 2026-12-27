@@ -157,6 +157,11 @@ SECTIONS
 
    ASSERT(_codeSegmentBssEnd <= NU_GFX_FRAMEBUFFER_ADDR, "code, data and bss overlap the framebuffers")
 
+   /* The heap (engine.c) uses all the memory from the end of .bss up to the framebuffers */
+   _fw64HeapStart = ALIGN(_codeSegmentBssEnd, 16);
+   _fw64HeapEnd = NU_GFX_FRAMEBUFFER_ADDR;
+   ASSERT(_fw64HeapEnd - _fw64HeapStart >= 0x80000, "less than 512 KB of memory is left for the heap")
+
    BEGIN_SEG(asset_data, __romPos)
    {
       ${asset_data_path}(.data);
