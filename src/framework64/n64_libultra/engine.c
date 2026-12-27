@@ -14,10 +14,6 @@
 #include <nusys.h>
 #include <ultra64.h>
 
-#pragma GCC diagnostic ignored "-Wcomment"
-#include <nualsgi_n.h>
-#pragma GCC diagnostic pop
-
 #include <malloc.h>
 #include <stdarg.h>
 #include <string.h>
@@ -25,9 +21,9 @@
 #define FW64_N64_SCREEN_WIDTH 320
 #define FW64_N64_SCREEN_HEIGHT 240
 
-#define FW64_N64_HEAP_SIZE 1024*512
-
-char memory_heap[FW64_N64_HEAP_SIZE];
+// Bounds of the heap, defined by the linkerscript: all the memory from the end of .bss up to the framebuffers
+extern char _fw64HeapStart[];
+extern char _fw64HeapEnd[];
 
 fw64Audio audio;
 fw64AssetDatabase assets;
@@ -63,10 +59,12 @@ int fw64_n64_libultra_engine_init(fw64Engine* engine, int asset_count) {
 
     _fw64_default_allocator_init();
 
-    InitHeap(memory_heap, FW64_N64_HEAP_SIZE);
+    // the heap is outside .bss, so it is not cleared at boot
+    unsigned int heap_size = (unsigned int)(_fw64HeapEnd - _fw64HeapStart);
+    memset(_fw64HeapStart, 0, heap_size);
+    InitHeap(_fw64HeapStart, heap_size);
 
     nuGfxInit(); // starts nusys graphics
-    nuAuInit(); //starts the SGI tools audio manager
     nuContInit(); // initialize nusys controller subsystem
     nuContRmbMgrInit();
     nuEepromMgrInit();

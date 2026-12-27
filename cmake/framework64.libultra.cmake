@@ -21,6 +21,8 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin) # note: roms will be
 
 set(FW64_N64_ASM_SRC_DIR ${FW64_ROOT_DIR}/src/framework64/n64_libultra/asm)
 
+option(FW64_N64_AUDIO_DEBUG "Enables audio debug information, shown by the audio examples" OFF)
+
 function (enable_all_warnings_as_errors)
     set(options)
     set(oneValueArgs TARGET)
@@ -48,6 +50,10 @@ function (configure_core_library)
     enable_all_warnings_as_errors(TARGET framework64)
     target_compile_definitions(framework64 PUBLIC "$<$<CONFIG:Debug>:FW64_COLLISION_GEOMETRY_DEBUG_INFO>")
     target_compile_definitions(framework64 PUBLIC "$<$<CONFIG:Debug>:FW64_RENDERER_DEBUG_INFO>")
+
+    if (FW64_N64_AUDIO_DEBUG)
+        target_compile_definitions(framework64 PUBLIC FW64_N64_AUDIO_DEBUG)
+    endif()
 
 endfunction()
 
@@ -151,7 +157,7 @@ function(create_game)
     # configure target specific build options 
     target_include_directories(${target_name} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_directories(${target_name} PUBLIC /usr/lib/n64/nusys /usr/lib/n64)
-    target_link_libraries(${target_name} PUBLIC -lnualsgi_n -ln_audio -lnusys -lultra_rom -lnustd $ENV{N64_LIBGCCDIR}/libgcc.a)
+    target_link_libraries(${target_name} PUBLIC -ln_audio -lnusys -lultra_rom -lnustd $ENV{N64_LIBGCCDIR}/libgcc.a)
     target_link_options(${target_name} PUBLIC -T ${linkerscript_dest} -Wl,--no-check-sections ${bootcode_path} /usr/lib/n64/nusys/nusys_rom.o)
 
     # build the rom

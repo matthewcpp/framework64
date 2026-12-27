@@ -7,6 +7,10 @@
 #include "framework64/util/texture_util.h"
 #include "framework64/controller_mapping/n64.h"
 
+#if defined(FW64_PLATFORM_N64_LIBULTRA) && defined(FW64_N64_AUDIO_DEBUG)
+#include "framework64/n64_libultra/audio.h"
+#endif
+
 #include <stdio.h>
 
 void game_init(Game* game, fw64Engine* engine) {
@@ -242,6 +246,23 @@ static void draw_music_controls(UI* ui) {
     fw64_spritebatch_draw_sprite_slice(sprite_batch, ui->buttons, 13, offset + 10, 70);
 }
 
+#if defined(FW64_PLATFORM_N64_LIBULTRA) && defined(FW64_N64_AUDIO_DEBUG)
+static void draw_audio_debug_info(UI* ui) {
+    char buffer[48];
+    fw64N64AudioMgrStats stats;
+    fw64_n64_audio_mgr_get_stats(&stats);
+
+    sprintf(buffer, "Audio heap: %u / %u", (unsigned int)stats.heap_used, (unsigned int)stats.heap_size);
+    fw64_spritebatch_draw_string(ui->sprite_batch, ui->font, buffer, 10, 170);
+
+    sprintf(buffer, "DMA buffers: %u / %u  misses: %u", (unsigned int)stats.dma_buffers_max_used, (unsigned int)stats.dma_buffer_count, (unsigned int)stats.dma_buffer_misses);
+    fw64_spritebatch_draw_string(ui->sprite_batch, ui->font, buffer, 10, 185);
+
+    sprintf(buffer, "Command list: %u / %u", (unsigned int)stats.cmd_list_max_len, (unsigned int)stats.cmd_list_capacity);
+    fw64_spritebatch_draw_string(ui->sprite_batch, ui->font, buffer, 10, 200);
+}
+#endif
+
 void ui_init(UI* ui, fw64Engine* engine, AudioState* audio_state) {
     fw64Allocator* allocator = fw64_default_allocator();
     fw64Display* display = fw64_displays_get_primary(engine->displays);
@@ -260,6 +281,9 @@ void ui_draw(UI* ui) {
     fw64_spritebatch_begin(ui->sprite_batch);
     draw_sound_controls(ui);
     draw_music_controls(ui);
+#if defined(FW64_PLATFORM_N64_LIBULTRA) && defined(FW64_N64_AUDIO_DEBUG)
+    draw_audio_debug_info(ui);
+#endif
     fw64_spritebatch_end(ui->sprite_batch);
 
     fw64_renderpass_begin(ui->renderpass);

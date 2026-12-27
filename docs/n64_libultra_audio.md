@@ -727,7 +727,8 @@ These come from the libnaudio and NuSystem source, copied out under `build_n64_l
   priority, bend range (default 200 cents), and tremolo/vibrato type, rate, depth and delay.
 - **Limits:**
   - 24 sequence voices (`NU_AU_SEQ_VOICE_MAX`) and 32 physical voices.
-  - `.ctl` data is held in RAM, in framework64's 512 KB heap since Phase 3 step 3; for scale, the full GM bank's
+  - `.ctl` data is held in RAM, in framework64's heap since Phase 3 step 3 (512 KB then; since Step 3b step 4 it
+    is all the free RAM); for scale, the full GM bank's
     `.ctl` is 54 KB.
   - `.tbl` sample data stays in ROM and is streamed by DMA.
   - Sequences are limited to 32 KB each.
@@ -898,10 +899,16 @@ check.*
   end (and looping by polling it), the volume range, and the playback speed semantics (N64 only for now).
 
 ## Follow-up: reclaiming audio memory (Step 3b)
-*Status: not started. Requested by the user during Phase 3 step 3, as a follow-up after Phase 3. Phase 3 stopped bank
-loads leaking the audio heap; this step is about shrinking the heap itself.*
+*Status: complete on an emulator, 2026-12-27. Still to do on hardware: run `audio_banks` with
+`FW64_N64_AUDIO_DEBUG` under dense music plus SFX (DMA misses must stay 0), and press Reset on the console while
+music plays. Requested by the user during Phase 3 step 3. Phase 3 stopped bank loads
+leaking the audio heap. This step goes further: it removes NuSystem audio (`nualsgi`) entirely, which shrinks the
+audio memory and makes it visible to the linker. The game heap then gets the free RAM. This is the first step toward
+retiring NuSystem.*
 
-### Memory layout today (4 MB RDRAM, no Expansion Pak)
+### Memory layout before Step 3b (4 MB RDRAM, no Expansion Pak)
+For the layout after Step 3b, see *Memory layout after Step 3b* at the end of the steps.
+
 | Address | Contents | Size |
 |---|---|---|
 | `0x80000000` | exception vectors | 1 KB |
@@ -947,47 +954,220 @@ Estimated usage, from NuSystem's constants (**measure before deciding**):
 | Output buffers, stack, sound player | | ~17 KB |
 | **Total** | | **~200–210 KB of 320 KB** |
 
-### Ideas, from safest to riskiest
-1. **Measure first.** Show `nuAuHeapGetUsed()` and `nuAuHeapGetFree()` on screen in an example (for instance
-   `audio_banks`), after init and after loading and playing banks. Since Phase 3 step 3, bank loads no longer allocate
-   from this heap, so the "used" value after init is the whole requirement.
-2. **Custom audio init in `engine.c`,** replacing `nuAuInit()` at `engine.c:69` with the calls above, but:
-   - **Only initialise sequence player 0.** framework64 only uses `nuAuSeqPlayer[0]`; see
-     `FW64_N64_MUSIC_PLAYER` in `audio.c`. That saves about 34 KB.
-   - **Drop `nuAuMgrFuncSet(nuAuSeqPlayerControl)`.** Since Phase 3, framework64 manages pending plays itself and
-     clears `NU_AU_SEQ_MODE_PLAYPENDING`, and fades aren't used. This only saves a little CPU per audio frame.
-     **Keep** `nuAuPreNMIFuncSet`.
-   - **Pass a heap that is a static, 16-byte-aligned array** sized to the measured usage plus a margin, instead of
-     `NU_AU_HEAP_ADDR`/`NU_AU_HEAP_SIZE`.
-3. **Size the sequence buffer to the game's needs.** The `0x8000` argument is also the hard limit enforced by the
-   pipeline (`N64Defs.SequenceBufferSize`) and the runtime (`FW64_N64_SEQUENCE_BUFFER_SIZE` in `audio.c`); **all three
-   must change together.** The largest example sequence is 4,747 bytes, so 8–16 KB might be enough, but that
-   restricts games with long songs. Keep 32 KB unless memory is tight, or make it a build setting.
-4. **Tune the DMA buffers.** `nuAuDmaBufNum`, `nuAuDmaBufSize` and `nuAuAcmdLen` are globals (`nuaudma.c`,
-   `nuaumgrparams.c`, declared in `nualsgi.h`), so they can be set before init without rebuilding NuSystem. Too few
-   DMA buffers makes sample streaming glitch when many voices play, so test with dense music plus SFX on hardware
-   before reducing them.
+### Findings (2026-12-27): what `nualsgi` still does
+Since Phase 3, framework64 only uses NuSystem audio for plumbing. Everything else goes through libaudio (`n_al*`)
+directly.
 
-**Expected gain:** ~100–140 KB, mostly from the unused sequence player and the unused remainder of the 320 KB.
+| What `nualsgi` still does | Source |
+|---|---|
+| Audio manager thread: on each retrace it computes the number of samples, calls `alAudioFrame`, sends the RSP task to `nusched.audioRequestMQ`, waits for it and queues the AI buffer (3 buffers) | `nuaumgr.c` (~120 lines) |
+| Sample DMA cache (64 × 1 KB buffers, freed after one unused frame, `osPiStartDma`) | `nuaudma.c` (~100 lines) |
+| Heap wrappers (`alHeapInit` / `alHeapAlloc`) and the player init helpers | `nuauheap.c`, `nuauseqplayerinit.c`, `nuausndplayerinit.c` |
+| `nuAuSeqPlayerSetNo`: a `nuPiReadRom` of a sequence into `data_ptr` | `nuauseqplayersetno.c` |
+| Pre-NMI handling: fade both sequence players, stop the audio task 28 retraces later | `nuauprenmiproc.c`, `nuauseqplayercontrol.c` |
+| `nuAuFrameCounter`, incremented after each audio task | `nuaudma.c` (`nuAuCleanDMABuffers`) |
+
+- **Mixing** is done by libaudio and the RSP, not NuSystem. The sequence player and the sound player are both
+  clients of the one synthesizer and share its 32 physical voices. `alAudioFrame` builds the command list (ADPCM
+  decode, resample, envelope, pan, mix into the main bus, interleave), and `n_aspMain` runs it on the RSP.
+- The only other NuSystem piece audio needs is the **scheduler** (`nuScAddClient` for retrace and Pre-NMI messages,
+  `nusched.audioRequestMQ` for tasks). Graphics uses it too, so it stays for now.
+- **The earlier plan had a hole.** It kept `nuAuPreNMIFuncSet(nuAuPreNMIProc)` and dropped
+  `nuAuMgrFuncSet(nuAuSeqPlayerControl)`. But `nuAuPreNMIProc` only sets a fade flag, and the fade itself runs in
+  `nuAuSeqPlayerControl`.
+  - With player 1 uninitialised but the control callback kept, the fade would call `SetVol`/`Stop` on an
+    uninitialised `ALCSPlayer`.
+  - The fade also restores the volume to `0x7fff` afterwards, overriding `fw64_audio_set_music_volume`.
+- **Stopping the audio task on reset is required.** Nintendo's checklist (`caution/index6.html`, 6-3, *Required*)
+  says audio and graphics tasks must stop before the NMI, or the RSP may not work after reset. Manual 7.10 adds:
+  stop issuing ROM DMAs. The fade is optional and is dropped.
+  - framework64 has no graphics-side Pre-NMI handling (and no `osAfterPreNMI`, also *Required*). Note this for the
+    NuSystem graphics step.
+- **The DMA fallback is unsafe.** When no DMA buffer is free, `nuAuDmaCallBack` returns the first buffer in use, so
+  the voice plays the wrong sample data. It's kept as is for now (it's proven code), but it's counted when
+  `FW64_N64_AUDIO_DEBUG` is on.
+- **There is already ~2 MB of unused RAM.** In `audio_banks.elf`:
+  - code and data: `0x80025C00`–`0x8006D1D0` (~285 KB);
+  - `.bss`: up to `0x8012B450` (~762 KB, including the 512 KB heap);
+  - unused: `0x8012B450`–`0x8033F800` (**~2.08 MB**).
+
+  Reclaiming the audio heap adds ~120–150 KB to that.
+- **The 1 MB boot copy limit.** The CIC 6102 boot code copies only the first 1 MB of ROM into RAM, and `entry.s`
+  doesn't load any more. So code plus data (not `.bss`) is limited to 1 MB however much RAM is free. Freed RAM is
+  usable for heap and `.bss`, not for more code. This is out of scope for now. Going past 1 MB needs `entry.s` to DMA
+  the rest of the code segment, or overlays.
+- **Linkerscript issues found along the way.** `/usr/lib/n64/PR/aspMain.o` (the non-`n_` audio microcode) is linked
+  even though only `n_aspMain` is used. The NOLOAD section says `*/libnutd.a` where it should say `libnustd.a`.
+
+### Decisions (2026-12-27)
+- **Remove NuSystem audio entirely** instead of the custom `nuAuInit` from the earlier ideas.
+- **Keep NuSystem's scheduler** for this step: tasks still go to `nusched.audioRequestMQ`. Keep the changes targeted.
+- **Closely adapt `nuaumgr.c` and `nuaudma.c`** (proven code first), including `osPiStartDma`.
+- **Audio limits stay fixed engine constants.** See the follow-ups below.
+- **Pre-NMI:** no fade. Stop sending audio tasks and sample DMAs as soon as the Pre-NMI message arrives.
+- **Debug counters** behind the CMake option `FW64_N64_AUDIO_DEBUG`, shown as on-screen text in `audio_banks`. Heap
+  usage is deterministic, so an emulator is enough to measure it.
+- **The game heap takes the free RAM** (last step). It runs from the end of `.bss` to the framebuffers, with a
+  linker `ASSERT` of at least 512 KB.
+  - A per-game `HEAP_SIZE` override was planned at first, then dropped (2026-12-27): there was no compelling use.
+    Memory that has to stay out of the heap (fixed buffers, overlays) would be a linkerscript section, which moves
+    the heap start automatically. Budget testing can allocate a dummy block. libdragon also has no override.
+- One commit per step. The user verifies and commits.
+
+### Steps
+0. Record these findings, decisions and steps. *(done)*
+1. **Own the players and a static audio heap; keep `nuAuMgrInit`. Measure.**
+   - `fw64Audio` owns one `ALCSPlayer`, `ALCSeq` and `ALSndPlayer`, and a sequence buffer of
+     `FW64_N64_SEQUENCE_BUFFER_SIZE` from the audio heap.
+   - The sequence is read with `nuPiReadRom` from the music bank's own `seq_file`. There's no second sequence
+     player, no `nuAuSeqPlayerControl`, and no `PLAYPENDING` or `nuAuSeqFile_ptr` handling.
+   - `nuAuInit()` is removed from `engine.c`. `fw64_n64_audio_init` calls
+     `nuAuMgrInit(static array, FW64_N64_AUDIO_HEAP_SIZE, &nuAuSynConfig)`.
+   - `nuAuPreNMIProc` is kept for this step only. Its fade does nothing now that nothing runs it, and it still stops
+     the task.
+   - `audio_banks` shows the heap usage with `FW64_N64_AUDIO_DEBUG`. The heap starts at 320 KB, then shrinks to the
+     measured value plus a margin.
+   - *Status: complete. The user verified it on an emulator (Ares): `Audio heap: 154704 / 163840`, the Phase 3
+     regression checks in `audio_banks` and `audio_playback` passed, and an emulator reset worked. Reset on a
+     physical console is still to be tested, once hardware is available.*
+     - **Measured (2026-12-27): 154,704 bytes** (`Audio heap: 154704 / 327680`). That's at the low end of the
+       150–200 KB estimate. It's mostly the 64 KB of DMA buffers, the 32 KB sequence buffer, the 16 KB command list,
+       ~11 KB of AI buffers and the 8 KB thread stack.
+     - `FW64_N64_AUDIO_HEAP_SIZE` is set to **`0x28000` (160 KB)**, which leaves ~9 KB of margin. The audio memory
+       drops from 320 KB to 160 KB, now visible to the linker.
+     - **Boot bug found and fixed.** The first build didn't boot: Ares stayed at "unloaded" and no breakpoint was
+       hit.
+       - `entry.s` clears `.bss` 8 bytes at a time until the remaining size is exactly 0 (`bnez`). The new array
+         made `_codeSegmentBssSize` `0x10E44C`, which isn't a multiple of 8, so the loop never stopped and zeroed
+         memory past `.bss`. The old size, `0xBE280`, happened to be a multiple of 8.
+       - Fixed twice: `. = ALIGN(8);` at the end of the NOLOAD section in `linkerscript.ld.in`, and the loop now
+         uses `bgtz`. The user confirmed the ROM boots with the alignment fix and committed both separately.
+2. **Own audio manager (`audio_mgr.c`)** adapted from `nuaumgr.c` and `nuaudma.c`.
+   - It provides the heap, synthesizer, command list, AI buffers, the thread (ID 6, priority 70), the DMA cache and
+     the frame counter.
+   - On Pre-NMI it stops calling `alAudioFrame` and stops sending tasks.
+   - Debug counters: heap used, the most DMA buffers in use, DMA buffer exhaustion, command list high-water mark,
+     allocation failures.
+   - Without the debug flag, an allocation failure during init still logs and halts.
+   - `nualsgi_n.h` is no longer included.
+   - *Status: complete (emulator). Implemented 2026-12-27. The user verified it on Ares: it compiled cleanly, the
+     regression checks passed, and an emulator reset during playback worked. Hardware testing, including Reset on a
+     physical console, is still to be done once hardware is available. With a MIDI sequence playing and as many
+     sounds as possible fired over it, `audio_banks` showed:*
+     - *`Audio heap: 154704 / 163840`, exactly the step 1 measurement;*
+     - *`DMA buffers: 33 / 64`, misses 0;*
+     - *`Command list: 684 / 2048`.*
+
+     *Both limits have plenty of margin: about half the DMA buffers and a third of the command list are used. That's
+     data for the tunables follow-up: the command list could probably drop to 1024 (saving 8 KB), and the DMA
+     buffers to about 48 (saving 16 KB). Confirm those values on hardware with the densest music first.*
+     - `src/framework64/n64_libultra/audio_mgr.c`/`.h` hold the heap (`FW64_N64_AUDIO_HEAP_SIZE` moved here from
+       `audio.c`), the synthesizer, the thread, the DMA cache and the frame counter `fw64_n64_audio_mgr_frame`.
+     - `fw64_n64_audio_mgr_init()` sets up the heap and synthesizer. `audio.c` then creates the players (configs
+       copied from `nuauconfig.c`), and `fw64_n64_audio_mgr_start()` starts the thread. Starting after the players
+       exist removes a small race that `nuAuInit` had.
+     - If any allocation from the audio heap failed, `start` returns 0, and `fw64_n64_audio_init` logs and halts.
+       Allocations made inside libaudio (`alInit`, `alCSPNew`, `alSndpNew`) aren't checked. Their size is fixed and
+       covered by the measurement.
+     - The heap allocations are made in the same order and with the same sizes as in step 1, so `audio_banks` should
+       show exactly 154,704 bytes used.
+     - `audio_banks` with `FW64_N64_AUDIO_DEBUG` also shows the most DMA buffers in use per frame, DMA misses (no
+       free buffer, the wrong sample data played) and the command list high-water mark against its 2048 capacity.
+     - `nualsgi_n` is still on the link line, but nothing references it any more. It's removed in step 3.
+3. **Link cleanup.**
+   - Remove `libnualsgi_n` from the linkerscript and from the link line, and `aspMain.o` from the linkerscript.
+   - Fix the `libnutd` typo.
+   - Add `ASSERT(_codeSegmentBssEnd <= NU_GFX_FRAMEBUFFER_ADDR)`, and update the memory map comment.
+   - *Status: complete. The user verified it 2026-12-27: no link errors, the examples run (including `spin_n64`), `nm`
+     shows no `nuAu*` or `aspMain` symbols.*
+     - **Result, `audio_banks` against the step 1 build:**
+       - `_codeSegmentEnd` went from `0x8006D130` to `0x8006C490`: code and data are 3.2 KB smaller, net of the new
+         `audio_mgr.c`.
+       - `_codeSegmentBssEnd` went from `0x8017B57C` to `0x801525A0`: `.bss` is ~164 KB smaller, from the 160 KB heap
+         reduction plus NuSystem's audio globals.
+       - **~2.24 MB** is now unused between `.bss` and the framebuffers. The old 320 KB region at `0x8033F800` is
+         part of it, and step 4 gives this space to the heap.
+     - `linkerscript.ld.in`:
+       - the `libnualsgi_n.a` `.text`/`.data`/`.rodata`/`.bss` entries and `aspMain.o` `.text`/`.data` are removed;
+       - `libnutd.a` → `libnustd.a`, so libnustd's `.bss` is no longer discarded;
+       - the `ASSERT` follows `END_NOLOAD(code)`;
+       - the header memory map mentions the audio heap and the unused gap.
+     - `cmake/framework64.libultra.cmake`: `-lnualsgi_n` is gone from the link line.
+     - Expected: code and data shrink by the size of `aspMain` (visible as a smaller `_codeSegmentEnd`), and `nm`
+       shows no `nuAu*` symbols. If `libnusys` referenced an audio symbol, the link would fail and name it.
+4. **Game heap takes the free RAM.**
+   - The linkerscript defines `_fw64HeapStart` (end of `.bss`, aligned to 16) and `_fw64HeapEnd`
+     (`NU_GFX_FRAMEBUFFER_ADDR`), and asserts that the heap is at least 512 KB.
+   - `engine.c` zeroes the region (the old heap array was zeroed `.bss`) and calls `InitHeap`.
+   - *Status: complete. The user verified it 2026-12-27: reconfigured, rebuilt, and the examples behaved as
+     expected.*
+     - **Result for `audio_banks`:** `_codeSegmentBssEnd` = `_fw64HeapStart` = `0x800D2580`, and `_fw64HeapEnd` =
+       `0x8038F800`.
+       - The **heap is 2,871,936 bytes (~2.74 MB)**, up from 512 KB.
+       - `.bss` is now ~407 KB.
+     - `linkerscript.ld.in`, after the `.bss` `ASSERT`:
+       ```
+       _fw64HeapStart = ALIGN(_codeSegmentBssEnd, 16);
+       _fw64HeapEnd = NU_GFX_FRAMEBUFFER_ADDR;
+       ASSERT(_fw64HeapEnd - _fw64HeapStart >= 0x80000, ...)
+       ```
+     - `engine.c`: `memory_heap` and `FW64_N64_HEAP_SIZE` are removed. The heap is `_fw64HeapStart`–`_fw64HeapEnd`,
+       zeroed, then `InitHeap`.
+     - No CMake changes.
+
+### Memory layout after Step 3b (4 MB RDRAM, no Expansion Pak)
+| Address | Contents | Size |
+|---|---|---|
+| `0x80000000` | exception vectors | 1 KB |
+| `0x80000400` | Z buffer (`NU_GFX_ZBUFFER_ADDR`) | 150 KB |
+| `0x80025C00` | code and data (loaded from ROM; the 1 MB boot copy limit applies) | ~285 KB in `audio_banks` |
+| | `.bss`, including the 160 KB audio heap (`audio_mgr.c`) | ~407 KB in `audio_banks` |
+| `0x800D2580` (`_fw64HeapStart` in `audio_banks`) | framework64 heap: up to the framebuffers | ~2.74 MB in `audio_banks` |
+| `0x8038F800` | 3 framebuffers (`NU_GFX_FRAMEBUFFER_ADDR`, 320×240×16-bit) | 450 KB |
 
 ### Things to keep consistent
-- The output rate stays 32000 (`nuAuSynConfig.outputRate`, matching `N64Defs.AudioOutputRate`). The custom init must
-  not change it.
-- `audio.c` relies on these NuSystem globals: `nuAuSndPlayer`, `nuAuSeqPlayer[0]` (`player`, `sequence`,
-  `data_ptr`, `mode`), `nuAuFrameCounter`, `nuAuSeqFile_ptr`, `nuAuSeqBank_ptr`, and `nuAuSeqPlayerSetNo`. They're
-  all still set up by the individual init calls.
-- The audio thread priority (`NU_AU_MGR_THREAD_PRI` 70) must stay above the game threads. The bounded waits in
-  Phase 3 step 3 rely on it.
-- This is also a step toward retiring NuSystem: once framework64 owns audio initialisation, the remaining NuSystem
-  dependencies are the audio manager thread and DMA callback (`nuAuMgrInit`), the PI ROM reads, and the scheduler.
+- The output rate stays 32000 (`N64Defs.AudioOutputRate`).
+- The audio thread priority (70) must stay above the game threads. The bounded waits in Phase 3 step 3 rely on it.
+- The sequence buffer size (`0x8000`) is also enforced by the pipeline (`N64Defs.SequenceBufferSize`) and by
+  `FW64_N64_SEQUENCE_BUFFER_SIZE`.
+- Physical voices (32) = sequence voices (24) + sounds (8).
 
 ### Verification
-Manual, like Phase 3:
-- show the heap numbers on screen;
-- run `audio_banks` and `audio_playback` on hardware with dense music plus rapid SFX, watching for crackles or
-  dropouts (the sign of too few DMA buffers);
-- bank switching, looping, and playback speed regression checks;
-- check the linker map, or the new `ASSERT`, to confirm code, data and `.bss` fit.
+Manual, like Phase 3. Every step:
+- run `audio_banks` and `audio_playback` (emulator and hardware);
+- run the Phase 3 regression checks: rapid sound play/stop, stale handles, same-track no-op, rapid track changes,
+  bank switching while playing, looping, playback speed.
+
+Per step:
+- **Step 1:** the heap numbers on screen.
+- **Step 2:** dense music plus rapid SFX on hardware (listen for crackles or dropouts); the debug counters (no DMA
+  exhaustion, command list below its limit); pressing Reset on the console while music plays (a clean reboot, no
+  buzz).
+- **Step 3:** the link succeeds without `nualsgi_n`; `nm` shows no `nuAu*` symbols; the `ASSERT` passes.
+- **Step 4:** `_fw64HeapStart`/`_fw64HeapEnd` in `nm`; several examples run.
+
+### Follow-ups (noted 2026-12-27)
+- **Per-game audio tunables.** For now the audio limits stay fixed engine constants: physical voices (32 = 24 sequence
+  + 8 sound), maximum sounds (8), the sequence buffer (32 KB), the DMA buffer count and size (64 × 1 KB), the command
+  list length (`0x800`) and the audio heap size. Later, consider exposing some of them as per-game CMake settings.
+  - Base the defaults on measurements (the optional audio debug counters: DMA buffers in use or exhausted, command
+    list high-water mark) rather than guesses.
+  - The sequence buffer size also has to reach the pipeline (`N64Defs.SequenceBufferSize`), so a per-game value has
+    to be passed to the asset build as well as the C build.
+  - The voice counts trade sequence polyphony against simultaneous sounds.
+- **Expansion Pak (8 MB) support: initial thoughts.**
+  - Detect it at runtime with `osGetMemSize()` (`0x800000` with the pak). Decide per game whether the pak is
+    unsupported, optional or required, perhaps through a CMake setting. Optional means the game still has to fit in
+    4 MB.
+  - Code and data are linked at fixed addresses below 4 MB. The extra 4 MB is most naturally **more heap**:
+    - either the allocator manages a second region at `0x80400000`–`0x80800000`;
+    - or the framebuffers (and Z buffer) move to the top of 8 MB at runtime (`nuGfxSetCfb`, `nuGfxSetZBuffer`; today
+      `NU_GFX_FRAMEBUFFER_ADDR` is a compile-time constant), so the heap is one contiguous block from the end of
+      `.bss` to the framebuffers.
+  - Higher resolutions (e.g. 640×480, 600 KB per 16-bit buffer) are realistically only possible with the pak, and
+    they affect the framebuffer layout, so the two decisions go together.
+  - The 1 MB boot copy limit on code and data (IPL3 copies 1 MB of ROM) is unaffected by the pak.
+  - Testing has to cover both configurations, on emulators (most let you toggle the pak) and on hardware.
 
 ## Plan
 
@@ -1009,6 +1189,8 @@ Manual, like Phase 3:
   then retiring the container repo.
 - **Phase 3 – Runtime fixes** in `audio.c`: see *Phase 3* below.
 - **Phase 4 – SoundFont instrument banks:** planned, see *Phase 4* above.
+- **Step 3b – remove NuSystem audio and give the heap the free RAM:** done (emulator), see *Follow-up: reclaiming audio
+  memory (Step 3b)*. Hardware checks are pending.
 
 ## Open items
 - Check how libultra's compact sequence player handles a program change on channel 10.

@@ -1,6 +1,7 @@
 set(platform_source_files
     asset_database.h asset_database.c
     audio.h audio.c
+    audio_mgr.h audio_mgr.c
     compat.h compat.c
     display.h display.c
     display_list.h display_list.c

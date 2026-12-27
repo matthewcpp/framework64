@@ -5,8 +5,8 @@
 
   	0x80000000  exception vectors, ...
   	0x80000400  zbuffer (size 320*240*2)
-  	0x80025c00  codesegment
-	      :  
+  	0x80025c00  codesegment: code, data and bss, including the audio heap (audio_mgr.c)
+	      :     unused, must end below the framebuffers (see the ASSERT below)
   	0x8038F800  cfb 16b 3buffer (size 320*240*2*3)
 
 	Copyright (C) 1997-1999, NINTENDO Co,Ltd.
@@ -65,12 +65,10 @@ SECTIONS
       */libnusys.a:*.o(.text);
       */libnustd.a:*.o(.text);
 
-      */libnualsgi_n.a:*.o(.text);
       */libn_audio.a:*.o(.text);
 
       */libgcc.a:*.o(.text);
       /usr/lib/n64/PR/rspboot.o(.text);
-      /usr/lib/n64/PR/aspMain.o(.text);
       /usr/lib/n64/PR/n_aspMain.o(.text);
       /usr/lib/n64/PR/gspF3DEX2.fifo.o(.text);
       /usr/lib/n64/PR/gspL3DEX2.fifo.o(.text);
@@ -87,11 +85,9 @@ SECTIONS
       */libnusys.a:*.o(.data*);
       */libnustd.a:*.o(.data*);
 
-      */libnualsgi_n.a:*.o(.data*);
       */libn_audio.a:*.o(.data*);
 
       /usr/lib/n64/PR/rspboot.o(.data*);
-      /usr/lib/n64/PR/aspMain.o(.data*);
       /usr/lib/n64/PR/n_aspMain.o(.data*);
       /usr/lib/n64/PR/gspF3DEX2.fifo.o(.data*);
       /usr/lib/n64/PR/gspL3DEX2.fifo.o(.data*);
@@ -113,7 +109,6 @@ SECTIONS
       */libnusys.a:*.o(.*rodata*);
       */libnustd.a:*.o(.*rodata*);
 
-      */libnualsgi_n.a:*.o(.*rodata*);
       */libn_audio.a:*.o(.*rodata*);
 
       */libgcc.a:*.o(.*rodata*);
@@ -147,21 +142,25 @@ SECTIONS
       */libnusys.a:*.o(COMMON);
       */libnusys.a:*.o(.scommon);
       */libnusys.a:*.o(.*bss*);
-      */libnutd.a:*.o(COMMON);
-      */libnutd.a:*.o(.scommon);
-      */libnutd.a:*.o(.*bss*);
+      */libnustd.a:*.o(COMMON);
+      */libnustd.a:*.o(.scommon);
+      */libnustd.a:*.o(.*bss*);
 
-      */libnualsgi_n.a:*.o(COMMON);
-      */libnualsgi_n.a:*.o(.scommon);
-      */libnualsgi_n.a:*.o(.*bss*);
       */libn_audio.a:*.o(COMMON);
       */libn_audio.a:*.o(.scommon);
       */libn_audio.a:*.o(.*bss*);
 
-      /* entry.s clears .bss 8 bytes at a time until the remaining size is exactly 0 */
+      /* entry.s clears .bss 8 bytes at a time */
       . = ALIGN(8);
    }
    END_NOLOAD(code)
+
+   ASSERT(_codeSegmentBssEnd <= NU_GFX_FRAMEBUFFER_ADDR, "code, data and bss overlap the framebuffers")
+
+   /* The heap (engine.c) uses all the memory from the end of .bss up to the framebuffers */
+   _fw64HeapStart = ALIGN(_codeSegmentBssEnd, 16);
+   _fw64HeapEnd = NU_GFX_FRAMEBUFFER_ADDR;
+   ASSERT(_fw64HeapEnd - _fw64HeapStart >= 0x80000, "less than 512 KB of memory is left for the heap")
 
    BEGIN_SEG(asset_data, __romPos)
    {
