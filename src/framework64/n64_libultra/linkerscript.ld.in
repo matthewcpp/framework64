@@ -157,6 +157,9 @@ SECTIONS
       */libn_audio.a:*.o(COMMON);
       */libn_audio.a:*.o(.scommon);
       */libn_audio.a:*.o(.*bss*);
+
+      /* entry.s clears .bss 8 bytes at a time until the remaining size is exactly 0 */
+      . = ALIGN(8);
    }
    END_NOLOAD(code)
 
