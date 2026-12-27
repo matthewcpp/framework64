@@ -60,6 +60,13 @@ typedef struct {
 } fw64MusicBank;
 
 struct fw64Audio {
+    /** libaudio players, created in fw64_n64_audio_init with memory from the audio heap */
+    ALSndPlayer sound_player __attribute__((aligned(8)));
+    ALCSPlayer music_player __attribute__((aligned(8)));
+    ALCSeq music_sequence;
+    /** buffer the current sequence is read into from ROM, FW64_N64_SEQUENCE_BUFFER_SIZE bytes */
+    u8* music_sequence_data;
+
     float music_volume;
 
     fw64SoundBank sound_bank;
@@ -81,5 +88,9 @@ struct fw64Audio {
 
 void fw64_n64_audio_init(fw64Audio* audio);
 void fw64_n64_audio_update(fw64Audio* audio);
+
+/** Number of bytes of the audio heap used by the synthesizer, players and audio manager */
+uint32_t fw64_n64_audio_get_heap_used(void);
+uint32_t fw64_n64_audio_get_heap_size(void);
 
 #endif

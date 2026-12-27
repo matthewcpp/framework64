@@ -66,7 +66,6 @@ int fw64_n64_libultra_engine_init(fw64Engine* engine, int asset_count) {
     InitHeap(memory_heap, FW64_N64_HEAP_SIZE);
 
     nuGfxInit(); // starts nusys graphics
-    nuAuInit(); //starts the SGI tools audio manager
     nuContInit(); // initialize nusys controller subsystem
     nuContRmbMgrInit();
     nuEepromMgrInit();

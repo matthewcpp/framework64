@@ -20,10 +20,14 @@
 // smaller than this fraction are not treated as a tempo change in the song
 #define FW64_N64_MUSIC_TEMPO_TOLERANCE 0.01f
 
-#define FW64_N64_MUSIC_PLAYER (&nuAuSeqPlayer[0].player)
-
-// Size of the sequence player's data buffer allocated by nuAuInit (nuAuSeqPlayerInit(&nuAuSeqpConfig, 0x8000, ...))
+// Size of the sequence player's data buffer, also enforced by the pipeline (N64Defs.SequenceBufferSize)
 #define FW64_N64_SEQUENCE_BUFFER_SIZE 0x8000
+
+// Audio heap used by the audio manager, synthesizer and players.  It replaces NuSystem's fixed region below the
+// framebuffers (NU_AU_HEAP_ADDR), so the linker accounts for it.  Measured usage is 154,704 bytes, this leaves ~9 KB.
+#define FW64_N64_AUDIO_HEAP_SIZE 0x28000
+
+static u8 fw64_n64_audio_heap[FW64_N64_AUDIO_HEAP_SIZE] __attribute__((aligned(16)));
 
 // Maximum number of audio frames to wait for sounds or music to stop before a bank is replaced.  Stopped sounds and
 // notes fade out over the release time of their envelope.
@@ -40,7 +44,25 @@ static void fw64_n64_audio_update_music(fw64Audio* audio);
 static int fw64_n64_audio_stop_music_and_wait(fw64Audio* audio);
 static void fw64_n64_audio_free_music_bank(fw64Audio* audio);
 
+/*
+    Replaces nuAuInit.  Only one sequence player is created, and NuSystem's sequence control callback
+    (nuAuSeqPlayerControl) is not installed because framework64 manages playback itself.
+*/
 void fw64_n64_audio_init(fw64Audio* audio) {
+    nuAuMgrInit(fw64_n64_audio_heap, FW64_N64_AUDIO_HEAP_SIZE, &nuAuSynConfig);
+
+    ALSeqpConfig seqp_config = nuAuSeqpConfig;
+    seqp_config.heap = &nuAuHeap;
+    alCSPNew(&audio->music_player, &seqp_config);
+    audio->music_sequence_data = nuAuHeapAlloc(FW64_N64_SEQUENCE_BUFFER_SIZE);
+
+    ALSndpConfig sndp_config = nuAuSndpConfig;
+    sndp_config.heap = &nuAuHeap;
+    alSndpNew(&audio->sound_player, &sndp_config);
+
+    // stops the audio task before reset.  Its sequence fade out is never run since nuAuSeqPlayerControl is not installed
+    nuAuPreNMIFuncSet(nuAuPreNMIProc);
+
     audio->music_volume = 1.0f;
 
     memset(&audio->sound_bank, 0, sizeof(fw64SoundBank));
@@ -90,8 +112,9 @@ static fw64N64SoundSlot* fw64_n64_audio_get_sound_slot(fw64Audio* audio, int han
     return slot;
 }
 
-static void fw64_n64_audio_free_sound_slot(fw64N64SoundSlot* slot, ALSndId id) {
-    alSndpDeallocate(&nuAuSndPlayer, id);
+static void fw64_n64_audio_free_sound_slot(fw64Audio* audio, fw64N64SoundSlot* slot, ALSndId id) {
+    (void)audio;
+    alSndpDeallocate(&audio->sound_player, id);
     slot->state = FW64_N64_SOUND_SLOT_FREE;
     slot->generation = (slot->generation + 1) & FW64_N64_SOUND_HANDLE_GENERATION_MASK;
     slot->stop_requested = 0;
@@ -105,8 +128,8 @@ static void fw64_n64_audio_update_sounds(fw64Audio* audio) {
             continue;
         }
 
-        alSndpSetSound(&nuAuSndPlayer, id);
-        s32 state = alSndpGetState(&nuAuSndPlayer);
+        alSndpSetSound(&audio->sound_player, id);
+        s32 state = alSndpGetState(&audio->sound_player);
 
         if (slot->state == FW64_N64_SOUND_SLOT_STARTING) {
             if (state == AL_PLAYING) {
@@ -114,16 +137,16 @@ static void fw64_n64_audio_update_sounds(fw64Audio* audio) {
 
                 // a stop event sent before the sound started playing is ignored by the sound player
                 if (slot->stop_requested) {
-                    alSndpStop(&nuAuSndPlayer);
+                    alSndpStop(&audio->sound_player);
                 }
             }
             else if (state == AL_STOPPED && FW64_N64_AUDIO_FRAME - slot->start_frame >= FW64_N64_SOUND_START_FRAMES) {
                 // the sound started and finished between updates
-                fw64_n64_audio_free_sound_slot(slot, id);
+                fw64_n64_audio_free_sound_slot(audio, slot, id);
             }
         }
         else if (slot->state == FW64_N64_SOUND_SLOT_PLAYING && state == AL_STOPPED) {
-            fw64_n64_audio_free_sound_slot(slot, id);
+            fw64_n64_audio_free_sound_slot(audio, slot, id);
         }
     }
 }
@@ -139,8 +162,8 @@ static void fw64_n64_audio_stop_all_sounds(fw64Audio* audio) {
         slot->stop_requested = 1;
 
         if (slot->state == FW64_N64_SOUND_SLOT_PLAYING) {
-            alSndpSetSound(&nuAuSndPlayer, id);
-            alSndpStop(&nuAuSndPlayer);
+            alSndpSetSound(&audio->sound_player, id);
+            alSndpStop(&audio->sound_player);
         }
     }
 }
@@ -275,7 +298,7 @@ int fw64_audio_play_sound(fw64Audio* audio, uint32_t sound_num) {
     fw64_n64_audio_update_sounds(audio);
 
     ALSound* sound = audio->sound_bank.bank->instArray[0]->soundArray[sound_num];
-    ALSndId id = alSndpAllocate(&nuAuSndPlayer, sound);
+    ALSndId id = alSndpAllocate(&audio->sound_player, sound);
 
     if (id < 0 || id >= NU_AU_SND_SOUND_MAX) {
         return -1;
@@ -286,8 +309,8 @@ int fw64_audio_play_sound(fw64Audio* audio, uint32_t sound_num) {
     slot->start_frame = FW64_N64_AUDIO_FRAME;
     slot->stop_requested = 0;
 
-    alSndpSetSound(&nuAuSndPlayer, id);
-    alSndpPlay(&nuAuSndPlayer);
+    alSndpSetSound(&audio->sound_player, id);
+    alSndpPlay(&audio->sound_player);
 
     return (int)((slot->generation << FW64_N64_SOUND_HANDLE_SLOT_BITS) | (uint32_t)id);
 }
@@ -303,8 +326,8 @@ void fw64_audio_stop_sound(fw64Audio* audio, int handle) {
 
     // a sound which has not started yet is stopped by fw64_n64_audio_update_sounds once it is playing
     if (slot->state == FW64_N64_SOUND_SLOT_PLAYING) {
-        alSndpSetSound(&nuAuSndPlayer, (ALSndId)(handle & FW64_N64_SOUND_HANDLE_SLOT_MASK));
-        alSndpStop(&nuAuSndPlayer);
+        alSndpSetSound(&audio->sound_player, (ALSndId)(handle & FW64_N64_SOUND_HANDLE_SLOT_MASK));
+        alSndpStop(&audio->sound_player);
     }
 }
 
@@ -389,11 +412,7 @@ int fw64_audio_load_musicbank_asset(fw64Audio* audio, fw64AssetDatabase* assets,
     music_bank->bank_file = bank_file;
     music_bank->seq_file = seq_file;
 
-    alCSPSetBank(FW64_N64_MUSIC_PLAYER, bank_file->bankArray[0]);
-
-    // nuAuSeqPlayerSetNo reads the sequence offsets from NuSystem's sequence file pointer
-    nuAuSeqFile_ptr = seq_file;
-    nuAuSeqBank_ptr = bank_file;
+    alCSPSetBank(&audio->music_player, bank_file->bankArray[0]);
 
     return 1;
 }
@@ -409,28 +428,25 @@ void fw64_audio_unload_musicbank(fw64Audio* audio) {
 
 /*
     Music is played with the libaudio compact sequence player directly rather than nuAuSeqPlayerPlay.  A sequence is
-    read into the player's data buffer by nuAuSeqPlayerSetNo, so a new track may only be loaded once the player has
+    read into the player's data buffer, so a new track may only be loaded once the player has
     completely stopped: stopping is asynchronous and the previous sequence keeps reading the buffer while its notes
     release.  Until then a requested track is pending and is started by fw64_n64_audio_update_music.
 */
 
 static void fw64_n64_audio_send_music_command(fw64Audio* audio, int play) {
     if (play) {
-        alCSPPlay(FW64_N64_MUSIC_PLAYER);
+        alCSPPlay(&audio->music_player);
     }
     else {
-        alCSPStop(FW64_N64_MUSIC_PLAYER);
+        alCSPStop(&audio->music_player);
     }
 
     audio->music_command_frame = FW64_N64_AUDIO_FRAME;
-
-    // never let NuSystem's control callback start a sequence on its own
-    nuAuSeqPlayer[0].mode &= ~NU_AU_SEQ_MODE_PLAYPENDING;
 }
 
 /** The sequence player is stopped and has processed every command sent to it */
 static int fw64_n64_audio_music_player_idle(fw64Audio* audio) {
-    return alCSPGetState(FW64_N64_MUSIC_PLAYER) == AL_STOPPED &&
+    return alCSPGetState(&audio->music_player) == AL_STOPPED &&
         FW64_N64_AUDIO_FRAME - audio->music_command_frame >= FW64_N64_MUSIC_COMMAND_FRAMES;
 }
 
@@ -460,14 +476,15 @@ static void fw64_n64_audio_free_music_bank(fw64Audio* audio) {
     }
 
     memset(music_bank, 0, sizeof(fw64MusicBank));
-    nuAuSeqFile_ptr = NULL;
-    nuAuSeqBank_ptr = NULL;
 }
 
 static void fw64_n64_audio_start_music_track(fw64Audio* audio) {
-    nuAuSeqPlayerSetNo(0, audio->music_track);
-    alCSeqNew(&nuAuSeqPlayer[0].sequence, nuAuSeqPlayer[0].data_ptr);
-    alCSPSetSeq(FW64_N64_MUSIC_PLAYER, &nuAuSeqPlayer[0].sequence);
+    ALSeqData* seq_data = &audio->music_bank.seq_file->seqArray[audio->music_track];
+
+    // PI DMA transfers an even number of bytes
+    nuPiReadRom((u32)seq_data->offset, audio->music_sequence_data, (seq_data->len + 1) & ~1);
+    alCSeqNew(&audio->music_sequence, audio->music_sequence_data);
+    alCSPSetSeq(&audio->music_player, &audio->music_sequence);
     fw64_n64_audio_send_music_command(audio, 1);
 
     audio->music_state = FW64_N64_MUSIC_STARTING;
@@ -486,7 +503,7 @@ static int fw64_n64_audio_tempo_matches(int32_t a, int32_t b) {
     not match the tempo last requested is a tempo change in the song and becomes the new base tempo.
 */
 static void fw64_n64_audio_update_music_tempo(fw64Audio* audio) {
-    int32_t tempo = alCSPGetTempo(FW64_N64_MUSIC_PLAYER);
+    int32_t tempo = alCSPGetTempo(&audio->music_player);
 
     // no sequence is set
     if (tempo <= 0) {
@@ -510,7 +527,7 @@ static void fw64_n64_audio_update_music_tempo(fw64Audio* audio) {
     int32_t speed_tempo = (int32_t)(audio->music_base_tempo / audio->music_playback_speed);
 
     if (!fw64_n64_audio_tempo_matches(speed_tempo, audio->music_requested_tempo)) {
-        alCSPSetTempo(FW64_N64_MUSIC_PLAYER, speed_tempo);
+        alCSPSetTempo(&audio->music_player, speed_tempo);
         audio->music_requested_tempo = speed_tempo;
         audio->music_tempo_frame = FW64_N64_AUDIO_FRAME;
     }
@@ -525,7 +542,7 @@ static void fw64_n64_audio_update_music(fw64Audio* audio) {
             break;
 
         case FW64_N64_MUSIC_STARTING:
-            if (alCSPGetState(FW64_N64_MUSIC_PLAYER) == AL_PLAYING) {
+            if (alCSPGetState(&audio->music_player) == AL_PLAYING) {
                 audio->music_state = FW64_N64_MUSIC_PLAYING;
             }
             else if (fw64_n64_audio_music_player_idle(audio)) {
@@ -536,7 +553,7 @@ static void fw64_n64_audio_update_music(fw64Audio* audio) {
 
         case FW64_N64_MUSIC_PLAYING:
             // the track has ended (AL_STOPPING while the last notes release)
-            if (alCSPGetState(FW64_N64_MUSIC_PLAYER) != AL_PLAYING) {
+            if (alCSPGetState(&audio->music_player) != AL_PLAYING) {
                 audio->music_state = FW64_N64_MUSIC_STOPPED;
             }
             break;
@@ -555,7 +572,7 @@ int fw64_audio_play_music(fw64Audio* audio, uint32_t track_num) {
         return 0;
     }
 
-    // nuAuSeqPlayerSetNo reads the sequence into a fixed size buffer without checking its length
+    // the sequence is read into a fixed size buffer
     if (audio->music_bank.seq_file->seqArray[track_num].len > FW64_N64_SEQUENCE_BUFFER_SIZE) {
         return 0;
     }
@@ -595,7 +612,7 @@ void fw64_audio_set_music_volume(fw64Audio* audio, float volume) {
     if (volume > 1.0f) volume = 1.0f;
 
     audio->music_volume = volume;
-    alCSPSetVol(FW64_N64_MUSIC_PLAYER, (s16)(volume * FW64_N64_MAX_VOL));
+    alCSPSetVol(&audio->music_player, (s16)(volume * FW64_N64_MAX_VOL));
 }
 
 fw64AudioStatus fw64_audio_get_music_status(fw64Audio* audio) {
@@ -618,8 +635,16 @@ void fw64_audio_set_music_playback_speed(fw64Audio* audio, float speed) {
     // the tempo is applied by fw64_n64_audio_update_music_tempo
     if (audio->music_state == FW64_N64_MUSIC_PLAYING && audio->music_base_tempo != 0) {
         int32_t speed_tempo = (int32_t)(audio->music_base_tempo / speed);
-        alCSPSetTempo(FW64_N64_MUSIC_PLAYER, speed_tempo);
+        alCSPSetTempo(&audio->music_player, speed_tempo);
         audio->music_requested_tempo = speed_tempo;
         audio->music_tempo_frame = FW64_N64_AUDIO_FRAME;
     }
+}
+
+uint32_t fw64_n64_audio_get_heap_used(void) {
+    return (uint32_t)nuAuHeapGetUsed();
+}
+
+uint32_t fw64_n64_audio_get_heap_size(void) {
+    return FW64_N64_AUDIO_HEAP_SIZE;
 }
