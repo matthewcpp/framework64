@@ -15,7 +15,7 @@ bss_clear:
     addi $t1, $t1, -8
     sw $zero, ($t0)
     sw $zero, 4($t0)
-    bnez $t1, bss_clear
+    bgtz $t1, bss_clear # stops even if the size is not a multiple of 8
 	addi $t0, $t0, 8
     la $t2, nuBoot #Boot function address
 	la $sp, NU_SPEC_BOOT_STACK #Setup boot stack pointer, change stack size if needed here
