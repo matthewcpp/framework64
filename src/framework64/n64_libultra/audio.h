@@ -2,14 +2,12 @@
 #define FW64_N64_AUDIO_H
 
 #include "framework64/audio.h"
-
-#include <nusys.h>
-
-#pragma GCC diagnostic ignored "-Wcomment"
-#include <nualsgi_n.h>
-#pragma GCC diagnostic pop
+#include "framework64/n64_libultra/audio_mgr.h"
 
 #include <stdint.h>
+
+/** Maximum number of sounds playing at once.  Physical voices (32) = sequence voices (24) + sounds (8). */
+#define FW64_N64_MAX_SOUNDS 8
 
 typedef struct {
     uint32_t ctrl_file_address;
@@ -42,7 +40,7 @@ typedef struct {
     fw64N64SoundSlotState state;
     /** incremented each time the slot is freed so that handles to previous sounds can be detected */
     uint32_t generation;
-    /** value of nuAuFrameCounter when the sound was played */
+    /** value of the audio frame counter when the sound was played */
     uint32_t start_frame;
     /** stop_sound was called, the sound will be stopped as soon as it is playing */
     int stop_requested;
@@ -70,13 +68,13 @@ struct fw64Audio {
     float music_volume;
 
     fw64SoundBank sound_bank;
-    fw64N64SoundSlot sound_slots[NU_AU_SND_SOUND_MAX];
+    fw64N64SoundSlot sound_slots[FW64_N64_MAX_SOUNDS];
 
     fw64MusicBank music_bank;
     fw64N64MusicState music_state;
     /** the track which is playing, or will be played once the sequence player has stopped */
     uint32_t music_track;
-    /** value of nuAuFrameCounter when the last play or stop command was sent to the sequence player */
+    /** value of the audio frame counter when the last play or stop command was sent to the sequence player */
     uint32_t music_command_frame;
     /** tempo of the current track in microseconds per quarter note, before applying the playback speed.  0 if unknown */
     int32_t music_base_tempo;

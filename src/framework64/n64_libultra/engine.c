@@ -14,10 +14,6 @@
 #include <nusys.h>
 #include <ultra64.h>
 
-#pragma GCC diagnostic ignored "-Wcomment"
-#include <nualsgi_n.h>
-#pragma GCC diagnostic pop
-
 #include <malloc.h>
 #include <stdarg.h>
 #include <string.h>

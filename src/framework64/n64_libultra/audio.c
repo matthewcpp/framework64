@@ -1,6 +1,7 @@
 #include "framework64/n64_libultra/audio.h"
 #include "framework64/n64_libultra/filesystem.h"
 #include "framework64/allocator.h"
+#include "framework64/log.h"
 
 #include <string.h>
 
@@ -23,20 +24,19 @@
 // Size of the sequence player's data buffer, also enforced by the pipeline (N64Defs.SequenceBufferSize)
 #define FW64_N64_SEQUENCE_BUFFER_SIZE 0x8000
 
-// Audio heap used by the audio manager, synthesizer and players.  It replaces NuSystem's fixed region below the
-// framebuffers (NU_AU_HEAP_ADDR), so the linker accounts for it.  Measured usage is 154,704 bytes, this leaves ~9 KB.
-#define FW64_N64_AUDIO_HEAP_SIZE 0x28000
-
-static u8 fw64_n64_audio_heap[FW64_N64_AUDIO_HEAP_SIZE] __attribute__((aligned(16)));
-
 // Maximum number of audio frames to wait for sounds or music to stop before a bank is replaced.  Stopped sounds and
 // notes fade out over the release time of their envelope.
 #define FW64_N64_AUDIO_STOP_TIMEOUT_FRAMES 120
 
-// nuAuFrameCounter is incremented by the audio thread, it is not declared volatile by NuSystem
-#define FW64_N64_AUDIO_FRAME (*(volatile u32*)&nuAuFrameCounter)
+// incremented by the audio thread after each audio frame
+#define FW64_N64_AUDIO_FRAME (fw64_n64_audio_mgr_frame)
 
-_Static_assert(NU_AU_SND_SOUND_MAX <= FW64_N64_SOUND_HANDLE_SLOT_MASK + 1, "sound slot index must fit in the sound handle");
+// sequence player settings used by NuSystem (nuAuSeqpConfig)
+#define FW64_N64_MUSIC_VOICES 24
+#define FW64_N64_MUSIC_EVENTS 48
+#define FW64_N64_MUSIC_CHANNELS 16
+
+_Static_assert(FW64_N64_MAX_SOUNDS <= FW64_N64_SOUND_HANDLE_SLOT_MASK + 1, "sound slot index must fit in the sound handle");
 
 static void fw64_n64_audio_update_sounds(fw64Audio* audio);
 static void fw64_n64_audio_stop_all_sounds(fw64Audio* audio);
@@ -44,24 +44,21 @@ static void fw64_n64_audio_update_music(fw64Audio* audio);
 static int fw64_n64_audio_stop_music_and_wait(fw64Audio* audio);
 static void fw64_n64_audio_free_music_bank(fw64Audio* audio);
 
-/*
-    Replaces nuAuInit.  Only one sequence player is created, and NuSystem's sequence control callback
-    (nuAuSeqPlayerControl) is not installed because framework64 manages playback itself.
-*/
 void fw64_n64_audio_init(fw64Audio* audio) {
-    nuAuMgrInit(fw64_n64_audio_heap, FW64_N64_AUDIO_HEAP_SIZE, &nuAuSynConfig);
+    fw64_n64_audio_mgr_init();
 
-    ALSeqpConfig seqp_config = nuAuSeqpConfig;
-    seqp_config.heap = &nuAuHeap;
+    ALSeqpConfig seqp_config = {FW64_N64_MUSIC_VOICES, FW64_N64_MUSIC_EVENTS, FW64_N64_MUSIC_CHANNELS, 0, fw64_n64_audio_mgr_get_heap(), NULL, NULL, NULL};
     alCSPNew(&audio->music_player, &seqp_config);
-    audio->music_sequence_data = nuAuHeapAlloc(FW64_N64_SEQUENCE_BUFFER_SIZE);
+    audio->music_sequence_data = fw64_n64_audio_mgr_alloc(FW64_N64_SEQUENCE_BUFFER_SIZE);
 
-    ALSndpConfig sndp_config = nuAuSndpConfig;
-    sndp_config.heap = &nuAuHeap;
+    ALSndpConfig sndp_config = {FW64_N64_MAX_SOUNDS, FW64_N64_MAX_SOUNDS * 2, fw64_n64_audio_mgr_get_heap()};
     alSndpNew(&audio->sound_player, &sndp_config);
 
-    // stops the audio task before reset.  Its sequence fade out is never run since nuAuSeqPlayerControl is not installed
-    nuAuPreNMIFuncSet(nuAuPreNMIProc);
+    // the audio heap is sized to the measured usage, running out of it is a fatal error
+    if (!fw64_n64_audio_mgr_start()) {
+        fw64_log_message("fw64_n64_audio_init: audio heap is too small (%u bytes)", (unsigned int)fw64_n64_audio_mgr_get_heap_size());
+        for (;;) {}
+    }
 
     audio->music_volume = 1.0f;
 
@@ -99,7 +96,7 @@ static fw64N64SoundSlot* fw64_n64_audio_get_sound_slot(fw64Audio* audio, int han
     int slot_index = handle & FW64_N64_SOUND_HANDLE_SLOT_MASK;
     uint32_t generation = (uint32_t)handle >> FW64_N64_SOUND_HANDLE_SLOT_BITS;
 
-    if (slot_index >= NU_AU_SND_SOUND_MAX) {
+    if (slot_index >= FW64_N64_MAX_SOUNDS) {
         return NULL;
     }
 
@@ -121,7 +118,7 @@ static void fw64_n64_audio_free_sound_slot(fw64Audio* audio, fw64N64SoundSlot* s
 }
 
 static void fw64_n64_audio_update_sounds(fw64Audio* audio) {
-    for (ALSndId id = 0; id < NU_AU_SND_SOUND_MAX; id++) {
+    for (ALSndId id = 0; id < FW64_N64_MAX_SOUNDS; id++) {
         fw64N64SoundSlot* slot = &audio->sound_slots[id];
 
         if (slot->state == FW64_N64_SOUND_SLOT_FREE) {
@@ -152,7 +149,7 @@ static void fw64_n64_audio_update_sounds(fw64Audio* audio) {
 }
 
 static void fw64_n64_audio_stop_all_sounds(fw64Audio* audio) {
-    for (ALSndId id = 0; id < NU_AU_SND_SOUND_MAX; id++) {
+    for (ALSndId id = 0; id < FW64_N64_MAX_SOUNDS; id++) {
         fw64N64SoundSlot* slot = &audio->sound_slots[id];
 
         if (slot->state == FW64_N64_SOUND_SLOT_FREE) {
@@ -188,7 +185,7 @@ static void* fw64_n64_audio_read_rom(uint32_t rom_address, uint32_t size) {
 }
 
 static int fw64_n64_audio_all_sounds_finished(fw64Audio* audio) {
-    for (int i = 0; i < NU_AU_SND_SOUND_MAX; i++) {
+    for (int i = 0; i < FW64_N64_MAX_SOUNDS; i++) {
         if (audio->sound_slots[i].state != FW64_N64_SOUND_SLOT_FREE) {
             return 0;
         }
@@ -300,7 +297,7 @@ int fw64_audio_play_sound(fw64Audio* audio, uint32_t sound_num) {
     ALSound* sound = audio->sound_bank.bank->instArray[0]->soundArray[sound_num];
     ALSndId id = alSndpAllocate(&audio->sound_player, sound);
 
-    if (id < 0 || id >= NU_AU_SND_SOUND_MAX) {
+    if (id < 0 || id >= FW64_N64_MAX_SOUNDS) {
         return -1;
     }
 
@@ -642,9 +639,9 @@ void fw64_audio_set_music_playback_speed(fw64Audio* audio, float speed) {
 }
 
 uint32_t fw64_n64_audio_get_heap_used(void) {
-    return (uint32_t)nuAuHeapGetUsed();
+    return fw64_n64_audio_mgr_get_heap_used();
 }
 
 uint32_t fw64_n64_audio_get_heap_size(void) {
-    return FW64_N64_AUDIO_HEAP_SIZE;
+    return fw64_n64_audio_mgr_get_heap_size();
 }

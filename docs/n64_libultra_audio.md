@@ -898,7 +898,7 @@ check.*
   end (and looping by polling it), the volume range, and the playback speed semantics (N64 only for now).
 
 ## Follow-up: reclaiming audio memory (Step 3b)
-*Status: in progress, steps 0 and 1 done (2026-12-27). Requested by the user during Phase 3 step 3. Phase 3 stopped bank loads
+*Status: in progress, steps 0–2 done (2026-12-27; hardware checks pending). Requested by the user during Phase 3 step 3. Phase 3 stopped bank loads
 leaking the audio heap. This step goes further: it removes NuSystem audio (`nualsgi`) entirely, which shrinks the
 audio memory and makes it visible to the linker. The game heap then gets the free RAM. This is the first step toward
 retiring NuSystem.*
@@ -1042,6 +1042,30 @@ directly.
      allocation failures.
    - Without the debug flag, an allocation failure during init still logs and halts.
    - `nualsgi_n.h` is no longer included.
+   - *Status: complete (emulator). Implemented 2026-12-27. The user verified it on Ares: it compiled cleanly, the
+     regression checks passed, and an emulator reset during playback worked. Hardware testing, including Reset on a
+     physical console, is still to be done once hardware is available. With a MIDI sequence playing and as many
+     sounds as possible fired over it, `audio_banks` showed:*
+     - *`Audio heap: 154704 / 163840`, exactly the step 1 measurement;*
+     - *`DMA buffers: 33 / 64`, misses 0;*
+     - *`Command list: 684 / 2048`.*
+
+     *Both limits have plenty of margin: about half the DMA buffers and a third of the command list are used. That's
+     data for the tunables follow-up: the command list could probably drop to 1024 (saving 8 KB), and the DMA
+     buffers to about 48 (saving 16 KB). Confirm those values on hardware with the densest music first.*
+     - `src/framework64/n64_libultra/audio_mgr.c`/`.h` hold the heap (`FW64_N64_AUDIO_HEAP_SIZE` moved here from
+       `audio.c`), the synthesizer, the thread, the DMA cache and the frame counter `fw64_n64_audio_mgr_frame`.
+     - `fw64_n64_audio_mgr_init()` sets up the heap and synthesizer. `audio.c` then creates the players (configs
+       copied from `nuauconfig.c`), and `fw64_n64_audio_mgr_start()` starts the thread. Starting after the players
+       exist removes a small race that `nuAuInit` had.
+     - If any allocation from the audio heap failed, `start` returns 0, and `fw64_n64_audio_init` logs and halts.
+       Allocations made inside libaudio (`alInit`, `alCSPNew`, `alSndpNew`) aren't checked. Their size is fixed and
+       covered by the measurement.
+     - The heap allocations are made in the same order and with the same sizes as in step 1, so `audio_banks` should
+       show exactly 154,704 bytes used.
+     - `audio_banks` with `FW64_N64_AUDIO_DEBUG` also shows the most DMA buffers in use per frame, DMA misses (no
+       free buffer, the wrong sample data played) and the command list high-water mark against its 2048 capacity.
+     - `nualsgi_n` is still on the link line, but nothing references it any more. It's removed in step 3.
 3. **Link cleanup.**
    - Remove `libnualsgi_n` from the linkerscript and from the link line, and `aspMain.o` from the linkerscript.
    - Fix the `libnutd` typo.

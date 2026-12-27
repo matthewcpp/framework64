@@ -249,8 +249,16 @@ static void draw_music_controls(UI* ui) {
 #if defined(FW64_PLATFORM_N64_LIBULTRA) && defined(FW64_N64_AUDIO_DEBUG)
 static void draw_audio_debug_info(UI* ui) {
     char buffer[48];
+    fw64N64AudioMgrStats stats;
+    fw64_n64_audio_mgr_get_stats(&stats);
 
-    sprintf(buffer, "Audio heap: %u / %u", (unsigned int)fw64_n64_audio_get_heap_used(), (unsigned int)fw64_n64_audio_get_heap_size());
+    sprintf(buffer, "Audio heap: %u / %u", (unsigned int)stats.heap_used, (unsigned int)stats.heap_size);
+    fw64_spritebatch_draw_string(ui->sprite_batch, ui->font, buffer, 10, 170);
+
+    sprintf(buffer, "DMA buffers: %u / %u  misses: %u", (unsigned int)stats.dma_buffers_max_used, (unsigned int)stats.dma_buffer_count, (unsigned int)stats.dma_buffer_misses);
+    fw64_spritebatch_draw_string(ui->sprite_batch, ui->font, buffer, 10, 185);
+
+    sprintf(buffer, "Command list: %u / %u", (unsigned int)stats.cmd_list_max_len, (unsigned int)stats.cmd_list_capacity);
     fw64_spritebatch_draw_string(ui->sprite_batch, ui->font, buffer, 10, 200);
 }
 #endif
