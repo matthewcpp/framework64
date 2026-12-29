@@ -81,7 +81,8 @@ test("audio_banks example pipeline produces the expected audio outputs", {skip: 
         const expectedSbk = fs.readFileSync(expected.sbkPath);
         assert.strictEqual(musicBank.readUInt32BE(0), songs.length, `${bank} song count`);
         assert.strictEqual(musicBank.readUInt32BE(8), expectedSbk.length, `${bank} sbk size`);
-        assert.ok(musicBank.subarray(12).equals(expectedSbk), `${bank} sbk`);
+        assert.strictEqual(musicBank.readUInt32BE(12), 0, `${bank} type is MIDI`);
+        assert.ok(musicBank.subarray(16).equals(expectedSbk), `${bank} sbk`);
 
         assert.strictEqual(fs.readFileSync(path.join(includeDir, `music_bank_${bank}.h`), "utf8"), expectedHeader(`music_bank_${bank}`, songs));
         assert.match(fs.readFileSync(path.join(outputDir, `${bank}.report.txt`), "utf8"), /^Instruments: N64 General MIDI bank$/m);

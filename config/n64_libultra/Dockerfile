@@ -5,14 +5,16 @@
 # Note: we use noble here due to failures with later LTS versions on Apple silicon
 
 # Build stage for ffmpeg-hvqm2. Only the installed binaries are copied into the final image.
+# libvorbis is enabled for encoding .ogg files (the recorded music test tracks), ffmpeg's own Vorbis encoder is
+# experimental and stereo only.  Its runtime libraries are installed in the final image.
 from ubuntu:noble AS ffmpeg-builder
 
 RUN apt-get update && \
-    DEBIAN_FRONTEND="noninteractive" apt-get install -y --no-install-recommends ca-certificates build-essential nasm pkg-config git zlib1g-dev && \
+    DEBIAN_FRONTEND="noninteractive" apt-get install -y --no-install-recommends ca-certificates build-essential nasm pkg-config git zlib1g-dev libvorbis-dev && \
     rm -rf /var/lib/apt/lists/*
 
 RUN git clone --depth 1 https://github.com/theogbob/ffmpeg-hvqm2.git /tmp/ffmpeg-hvqm2 && cd /tmp/ffmpeg-hvqm2/ffmpeg && \
-    ./configure --prefix=/opt/ffmpeg-hvqm2 --enable-gpl --disable-autodetect --enable-zlib --disable-ffplay --disable-doc && \
+    ./configure --prefix=/opt/ffmpeg-hvqm2 --enable-gpl --disable-autodetect --enable-zlib --enable-libvorbis --disable-ffplay --disable-doc && \
     make -j"$(nproc)" && \
     make install
 
@@ -48,6 +50,8 @@ RUN apt-get update && \
     apt-get install -y n64sdk makemask libnustd libnusys libnaudio libhvq libhvqm libmus n64-demos nusys-demos kantan-demos rsp-tools tutorial-demos && \
     # audio tools used by the asset pipeline: tabledesign, vadpcm_enc (vadpcm-tools) and midicomp (n64-midi-tools)
     apt-get install -y vadpcm-tools n64-midi-tools && \
+    # runtime libraries of ffmpeg's libvorbis encoder
+    apt-get install -y libogg0 libvorbis0a libvorbisenc2 && \
     \
     apt-get install -y ca-certificates curl gnupg && \
     mkdir -p /etc/apt/keyrings && \
@@ -77,4 +81,7 @@ RUN for tool in tabledesign vadpcm_enc vadpcm_dec qemu-irix ffmpeg; do \
     ffmpeg -hide_banner -encoders | grep -qw pcm_s16be && \
     ffmpeg -hide_banner -decoders | grep -qw vorbis && \
     ffmpeg -hide_banner -decoders | grep -qw flac && \
-    ffmpeg -hide_banner -demuxers | grep -qw ogg
+    ffmpeg -hide_banner -demuxers | grep -qw ogg && \
+    ffmpeg -hide_banner -encoders | grep -qw libvorbis && \
+    ffmpeg -hide_banner -muxers | grep -qw ogg && \
+    ffmpeg -hide_banner -filters | grep -qw aevalsrc

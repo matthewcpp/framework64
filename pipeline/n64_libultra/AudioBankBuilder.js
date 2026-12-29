@@ -4,6 +4,7 @@ const BankCompiler = require("./BankCompiler");
 const InsFile = require("./InsFile");
 const Json2Ins = require("./Json2Ins");
 const MidiType0 = require("./MidiType0");
+const MusicBankType = require("../MusicBankType");
 const N64Defs = require("./N64Defs");
 const SequenceBank = require("./SequenceBank");
 const Sf2Bank = require("./Sf2Bank");
@@ -23,17 +24,50 @@ function validateOutputRate(outputRate, description) {
     }
 }
 
+/** Checks the rate a sound bank's sounds are encoded at, which cannot be higher than the output rate */
+function validateSampleRate(sampleRate, outputRate, description) {
+    if (!Number.isInteger(sampleRate) || sampleRate <= 0 || sampleRate > outputRate) {
+        throw new Error(`${description}: sampleRate must be an integer from 1 to the audio output rate (${outputRate}), found: ${JSON.stringify(sampleRate)}`);
+    }
+}
+
 /** VADPCM stores 16 samples in each 9 byte frame */
 const AdpcmFrameBytes = 9;
 const AdpcmFrameSamples = 16;
 
+/** Returns the number of samples the synthesizer plays from a VADPCM sound, it only plays whole frames */
+function soundSampleCount(aifc) {
+    return Math.floor(aifc.soundData.length / AdpcmFrameBytes) * AdpcmFrameSamples;
+}
+
 /**
  * Returns the length in microseconds of a VADPCM sound played at a pitch of 1.0, which consumes samples at the output
- * rate whatever rate the sound was encoded at.  The synthesizer only plays whole frames.
+ * rate whatever rate the sound was encoded at.
  */
 function soundDuration(aifc, outputRate) {
-    const sampleCount = Math.floor(aifc.soundData.length / AdpcmFrameBytes) * AdpcmFrameSamples;
-    return Math.ceil(sampleCount * 1000000 / outputRate);
+    return Math.ceil(soundSampleCount(aifc) * 1000000 / outputRate);
+}
+
+// Recorded music tracks are encoded at this rate unless the music bank sets sampleRate
+const DefaultRecordedSampleRate = 22050;
+
+// The sound player computes when a sound ends as decayTime / pitch microseconds, limited to INT_MAX (about 35.8
+// minutes, _DivS32ByF32 in n_sndplayer.c), so a longer track would end early.  decayTime alone does not catch this, it
+// is measured at the output rate.
+const MaxRecordedTrackSeconds = 35 * 60;
+
+/** Throws if a sound of sampleCount samples encoded at sampleRate plays for longer than maxSeconds */
+function validateSoundLength(file, sampleCount, sampleRate, maxSeconds) {
+    const seconds = sampleCount / sampleRate;
+
+    if (seconds > maxSeconds) {
+        throw new Error(`${file}: length of ${seconds.toFixed(1)} seconds is longer than the limit of ${maxSeconds} seconds`);
+    }
+}
+
+/** Returns the files in sourceDirectory with one of the extensions in fileTypes (compared in lower case), in sorted order */
+function soundFiles(sourceDirectory, fileTypes = SupportedSoundFileTypes) {
+    return Util.sortedDirectoryListing(sourceDirectory).filter(file => fileTypes.has(path.extname(file).toLowerCase()));
 }
 
 /**
@@ -42,8 +76,13 @@ function soundDuration(aifc, outputRate) {
  * instrument bank.  The sound player plays sounds at a pitch of 1.0, which consumes samples at the output rate, so sounds
  * must be encoded at that rate to play at the correct speed.  Intermediate files are written to workDirectory.
  *
- * Returns {ctlPath, tblPath, sounds} where sounds is the list of sound names, in sound number order.
+ * Returns {ctlPath, tblPath, sounds, files, sampleCounts} where sounds is the list of sound names, in sound number
+ * order, files the source file names and sampleCounts the number of samples played from each sound.
  * options.outputRate sets the synthesizer output rate, defaults to N64Defs.AudioOutputRate.
+ * options.sampleRate sets the rate the sounds are encoded at, defaults to the output rate.  It is stored as the bank's
+ * sample rate, sounds encoded at a lower rate must be played at a pitch of sampleRate / outputRate.
+ * options.fileTypes sets the file extensions included in the bank, defaults to SupportedSoundFileTypes.
+ * options.maxSoundSeconds rejects sounds which play for longer than this at sampleRate.
  * options.convertToAiff(sourcePath, aiffPath, sampleRate) may be supplied to replace the default ffmpeg conversion.
  * options.legacyEnvelope set to true shares the fading envelope of framework64-audio-container between all sounds,
  * see SoundBankData.  Only used to reproduce the legacy output.
@@ -52,28 +91,36 @@ async function buildSoundBank(sourceDirectory, name, workDirectory, options = {}
     const outputRate = options.outputRate ?? N64Defs.AudioOutputRate;
     const convertToAiff = options.convertToAiff ?? AudioTools.convertToAiff;
     validateOutputRate(outputRate, `Sound bank ${name}`);
+    const sampleRate = options.sampleRate ?? outputRate;
+    validateSampleRate(sampleRate, outputRate, `Sound bank ${name}`);
 
-    const soundBankData = new SoundBankData(outputRate, {legacyEnvelope: options.legacyEnvelope ?? false});
+    const soundBankData = new SoundBankData(sampleRate, {legacyEnvelope: options.legacyEnvelope ?? false});
     const sounds = [];
+    const files = [];
+    const sampleCounts = [];
 
-    for (const file of Util.sortedDirectoryListing(sourceDirectory)) {
-        const extension = path.extname(file).toLowerCase();
-
-        if (!SupportedSoundFileTypes.has(extension)) {
-            continue;
-        }
-
+    for (const file of soundFiles(sourceDirectory, options.fileTypes)) {
         const soundName = path.basename(file, path.extname(file));
         const aiffPath = path.join(workDirectory, `${soundName}.aiff`);
         const tablePath = path.join(workDirectory, `${soundName}.table`);
         const aifcPath = path.join(workDirectory, `${soundName}.aifc`);
 
-        await convertToAiff(path.join(sourceDirectory, file), aiffPath, outputRate);
+        await convertToAiff(path.join(sourceDirectory, file), aiffPath, sampleRate);
         await AudioTools.tableDesign(aiffPath, tablePath);
         await AudioTools.vadpcmEncode(tablePath, aiffPath, aifcPath);
 
-        soundBankData.addSound(path.basename(aifcPath), soundDuration(Aifc.load(aifcPath), outputRate));
+        const aifc = Aifc.load(aifcPath);
+        const sampleCount = soundSampleCount(aifc);
+
+        if (options.maxSoundSeconds !== undefined) {
+            validateSoundLength(`Sound bank ${name}: ${file}`, sampleCount, sampleRate, options.maxSoundSeconds);
+        }
+
+        // the duration is measured at the output rate, the sound player divides it by the pitch
+        soundBankData.addSound(path.basename(aifcPath), soundDuration(aifc, outputRate));
         sounds.push(soundName);
+        files.push(file);
+        sampleCounts.push(sampleCount);
     }
 
     if (sounds.length === 0) {
@@ -86,7 +133,37 @@ async function buildSoundBank(sourceDirectory, name, workDirectory, options = {}
     const outputPrefix = path.join(workDirectory, name);
     BankCompiler.compileToFiles(insPath, outputPrefix, workDirectory);
 
-    return {ctlPath: `${outputPrefix}.ctl`, tblPath: `${outputPrefix}.tbl`, sounds: sounds};
+    return {ctlPath: `${outputPrefix}.ctl`, tblPath: `${outputPrefix}.tbl`, sounds: sounds, files: files, sampleCounts: sampleCounts};
+}
+
+/**
+ * Builds the instrument bank of a recorded music bank from the .ogg tracks in a directory: a sound bank with one sound
+ * per track, in sorted file order.  The tracks are encoded at options.sampleRate (default DefaultRecordedSampleRate),
+ * which is stored as the bank's sample rate, and the runtime plays them at a pitch of sampleRate / outputRate.
+ * Tracks longer than MaxRecordedTrackSeconds are rejected.  Intermediate files are written to workDirectory.
+ *
+ * Returns {ctlPath, tblPath, tracks, files, durations, sampleRate} where tracks is the list of track names, in track
+ * number order, files the source file names and durations the length of each track in seconds.
+ * options.outputRate and options.convertToAiff are those of buildSoundBank.
+ */
+async function buildRecordedMusicBank(sourceDirectory, name, workDirectory, options = {}) {
+    const sampleRate = options.sampleRate ?? DefaultRecordedSampleRate;
+    const result = await buildSoundBank(sourceDirectory, name, workDirectory, {
+        outputRate: options.outputRate,
+        convertToAiff: options.convertToAiff,
+        sampleRate: sampleRate,
+        fileTypes: MusicBankType.RecordedFileTypes,
+        maxSoundSeconds: MaxRecordedTrackSeconds
+    });
+
+    return {
+        ctlPath: result.ctlPath,
+        tblPath: result.tblPath,
+        tracks: result.sounds,
+        files: result.files,
+        durations: result.sampleCounts.map(sampleCount => sampleCount / sampleRate),
+        sampleRate: sampleRate
+    };
 }
 
 /**
@@ -114,13 +191,13 @@ async function buildMusicBank(sourceDirectory, name, workDirectory, generalMidiD
     const type0Paths = [];
     const compressedPaths = [];
 
-    // currently only files with the .mid extension are processed
+    // the same MIDI files as the desktop pipeline, so that track numbers match
     for (const file of Util.sortedDirectoryListing(sourceDirectory)) {
-        if (path.extname(file) !== ".mid") {
+        if (!MusicBankType.MidiFileTypes.has(MusicBankType.fileExtension(file))) {
             continue;
         }
 
-        const songName = path.basename(file, ".mid");
+        const songName = path.basename(file, path.extname(file));
         const type0Path = path.join(workDirectory, file);
         const compressedPath = path.join(workDirectory, `${songName}.cmp`);
 
@@ -133,7 +210,7 @@ async function buildMusicBank(sourceDirectory, name, workDirectory, generalMidiD
     }
 
     if (songs.length === 0) {
-        throw new Error(`Music bank ${name}: no .mid files found in ${sourceDirectory}`);
+        throw new Error(`Music bank ${name}: no MIDI files (.mid, .midi) found in ${sourceDirectory}`);
     }
 
     const sbkPath = path.join(workDirectory, `${name}.sbk`);
@@ -290,7 +367,14 @@ function generalMidiDirectory() {
 
 module.exports = {
     buildSoundBank: buildSoundBank,
+    buildRecordedMusicBank: buildRecordedMusicBank,
+    soundFiles: soundFiles,
     soundDuration: soundDuration,
+    soundSampleCount: soundSampleCount,
+    validateSampleRate: validateSampleRate,
+    validateSoundLength: validateSoundLength,
+    DefaultRecordedSampleRate: DefaultRecordedSampleRate,
+    MaxRecordedTrackSeconds: MaxRecordedTrackSeconds,
     buildMusicBank: buildMusicBank,
     buildInstrumentBank: buildInstrumentBank,
     bankSizeReport: bankSizeReport,

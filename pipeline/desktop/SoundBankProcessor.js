@@ -25,7 +25,8 @@ class DesktopSoundBankProcessor {
         const soundBankFiles = [];
         for (let i = 0; i < files.length; i++) {
             const fileName = files[i];
-            const ext = path.extname(fileName);
+            // compared in lower case, as the N64 pipeline does, so that sound numbers match
+            const ext = path.extname(fileName).toLowerCase();
 
             if (!DesktopSoundBankProcessor.supportedSoundFileExtensions.has(ext)) {
                 console.log(`Soundbank ${soundBankName} Warning: skipping file with unsupported extension: ${fileName}.`);

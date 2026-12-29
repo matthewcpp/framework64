@@ -23,6 +23,8 @@ typedef struct {
 
     int music_bank;
     int music_track;
+    /** music volume in tenths, from 0 to 10 */
+    int music_volume;
 } AudioState;
 
 typedef struct {

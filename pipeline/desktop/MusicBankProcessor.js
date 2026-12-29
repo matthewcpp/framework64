@@ -1,4 +1,5 @@
 const AudioHeader = require("../AudioHeader");
+const MusicBankType = require("../MusicBankType");
 const Util = require("../Util");
 
 const fs = require("fs");
@@ -9,7 +10,6 @@ const execFile = util.promisify(require('child_process').execFile);
 class DesktopMusicBankProcessor {
     _environment;
 
-    static midiFileExtensions = new Set([".mid", ".midi"]);
     static midiAlternateExtension = ".desktop_ogg";
 
     constructor(environment) {
@@ -22,17 +22,20 @@ class DesktopMusicBankProcessor {
         const destDirName = Util.safeDefineName(musicBankName);
         const destDir = path.join(this._environment.outputDirectory, destDirName);
 
+        // a bank mixing MIDI files and recorded tracks is rejected, as it is on N64, so track numbers match
+        MusicBankType.detect(sourceDir, musicBankName);
+
         fs.mkdirSync(destDir);
 
         const files = Util.sortedDirectoryListing(sourceDir);
         const musicBankFiles = [];
         for (let i = 0; i < files.length; i++) {
             const file = files[i];
-            const ext = path.extname(file);
+            const ext = MusicBankType.fileExtension(file);
 
             const destFile = `${musicBankFiles.length}.ogg`;
 
-            if (DesktopMusicBankProcessor.midiFileExtensions.has(ext)) {
+            if (MusicBankType.MidiFileTypes.has(ext)) {
                 // check if there is a valid alternative audio file we can use in lieu of converting the midi
                 const sourceFile = path.join(sourceDir, file);
                 const alternativeAudioFileName = path.basename(sourceFile, path.extname(sourceFile)) + DesktopMusicBankProcessor.midiAlternateExtension;
@@ -48,7 +51,7 @@ class DesktopMusicBankProcessor {
                 }
             }
             // if the music file is already in ogg format then no conversion is needed, just a copy to the destination
-            else if (ext === ".ogg") {
+            else if (MusicBankType.RecordedFileTypes.has(ext)) {
                 const sourceFilePath = path.join(sourceDir, file);
                 const destFilePath = path.join(destDir, destFile);
                 fs.copyFileSync(sourceFilePath, destFilePath);

@@ -5,7 +5,7 @@ This document records how we decided to retire the
 Docker image) and fold its work into the n64_libultra pipeline. It covers what we investigated, what we
 found, and what we decided along the way. It is updated at the end of each phase.
 
-Status: **Phase 0 and Phase 1 complete. Intended changes 1–5 complete. Retiring the container repo is pending. Phase 3 (runtime fixes) complete. Phase 4 (SoundFont instrument banks) steps 1–6 complete, and step 7 (listening and tuning) done for the `audio_banks` songs. Step 3b (remove NuSystem audio) done on an emulator, hardware checks pending. Sound effect envelopes (no fade) implemented, listening pending. Open follow-ups: recorded music tracks (planned), GS drum kit selection, layer loudness compensation, desktop SoundFont rendering, and retiring the container repo.**
+Status: **Phase 0 and Phase 1 complete. Intended changes 1–5 complete. Retiring the container repo is pending. Phase 3 (runtime fixes) complete. Phase 4 (SoundFont instrument banks) steps 1–6 complete, and step 7 (listening and tuning) done for the `audio_banks` songs. Step 3b (remove NuSystem audio) done on an emulator, hardware checks pending. Sound effect envelopes (no fade) complete. Recorded music tracks: Step 1 (pipeline) complete, Steps 1–4 complete on an emulator and desktop, hardware pending. Open follow-ups: retiring `matthewcpp/midi2snd`, GS drum kit selection, layer loudness compensation, desktop SoundFont rendering, and retiring the container repo.**
 
 ## Background: the original architecture
 
@@ -1203,27 +1203,287 @@ quiet fragment, then nothing.
 - `AudioBankBuilder.js`: `soundDuration(aifc, outputRate)`, used by `buildSoundBank`.
 - `AudioBankBuilder.test.js`: the reference comparisons use `legacyEnvelope`; new tests for the envelopes, the duration
   calculation and the s32 limit, and a container test reading the envelopes back from a built `.ctl`.
-- *Status: implemented. The host tests pass; the container tests and listening (emulator, hardware) are pending.*
+- *Status: complete and committed. The user listened on an emulator (2026-12-28): the 225 s song played in full at
+  constant volume, starting after its 3 s of leading silence.*
 
-## Recorded music tracks (planned)
+## Recorded music tracks
 
-Decided with the user (2026-12-28), to be planned in detail as its own phase:
-- **A music bank is either all MIDI or all recorded audio** (`.wav`, `.ogg`, …). Mixing them is a pipeline error.
-- **Bank format:** a recorded bank is built like a sound bank, one VADPCM sound per track, with no `.sbk`. A 4th field
-  in the `.musicbank` header (today: track count, instrument bank asset id, unused `sequence_bank_size`) gives the mode.
-- **Runtime:** `fw64_audio_load_musicbank_asset` reads the mode; a recorded bank needs only the `.ctl`, not the 32 KB
-  sequence buffer. `play_music`, `stop_music` and `get_music_status` use the sequence player or the sound player
-  depending on the mode. The music volume is applied with `alSndpSetVol`.
-- **Voices:** the sound player is created with 9 sounds, the 9th reserved for a music track. No 33rd physical voice is
-  needed: in recorded mode the sequence player's 24 voices are idle, and in MIDI mode the 9th sound is never used.
-  Effects keep all 8 slots. libnaudio supports only one sound player (`n_alSndpNew` registers itself as
-  `n_syn->n_sndp`, and the `alSndp*` macros drop the player argument), but `alSndpAllocate` takes any `ALSound*`, so
-  sounds from more than one bank can share it.
-- **Sample rate:** tracks are encoded at 22050 Hz by default (about 750 KB of ROM per minute), played at a pitch of
-  `rate / 32000`. The envelope's `decayTime` uses the output rate, see *Sound effect envelopes*.
-- **Stereo** is downmixed to mono on N64; desktop keeps stereo (SDL_mixer `Mix_LoadMUS` already plays `.ogg` tracks).
-- **Playback speed** is ignored for recorded tracks for now.
-- **Looping** stays as it is: play the track again once it reports `FW64_AUDIO_STOPPED`.
+A music bank can hold recorded tracks (for example a song with vocals) instead of MIDI sequences. On N64 they play
+through the sound player as long VADPCM sounds, streamed from ROM like any sound effect. Desktop already plays `.ogg`
+tracks from music banks with SDL_mixer (`Mix_LoadMUS`). This depends on *Sound effect envelopes* (no fade).
+
+### Decisions (2026-12-28)
+| Topic | Decision |
+|---|---|
+| Bank contents | A music bank is **all MIDI or all recorded**. Mixing them is a pipeline error on both platforms. |
+| File types | **`.ogg` only** for now. Desktop copies it unchanged, N64 converts it with ffmpeg. |
+| Bank type | A 4th field in the `.musicbank` header: `0` MIDI, `1` recorded. |
+| Encode rate | A per-bank `sampleRate` setting, **default 22050** (about 750 KB of ROM per minute), at most 32000. Tracks play at a pitch of `sampleRate / 32000`. |
+| Stereo | Downmixed to mono on N64. Desktop keeps stereo. |
+| Playback speed | Ignored for recorded tracks for now. |
+| Looping | As now: play the track again once it reports `FW64_AUDIO_STOPPED`. |
+| Test asset | Generated tones, committed. |
+| Sound player events | **4 per sound** (36 for 9 sounds), up from 2 per sound. |
+| Track length | The N64 pipeline **fails** if a recorded track is longer than **35 minutes** (real time, at its encode rate). |
+| `sampleRate` on a MIDI bank | Ignored with a warning. |
+
+### Design
+**Bank format**
+- The `.musicbank` header grows from 12 to 16 bytes:
+  1. `track_count`;
+  2. `bank_asset_id`;
+  3. `sequence_bank_size`;
+  4. new: `type`.
+
+  MIDI banks are unchanged apart from field 4.
+- A recorded bank's `.instrumentbank` is built like a sound bank (`SoundBank.writeFile`: header, `.ctl`, `.tbl`),
+  with one sound per track in sorted file order. The `.musicbank` has `sequence_bank_size` 0 and no sequence data.
+- The encode rate is stored in the compiled bank's `ALBank.sampleRate`, which nothing else reads (see *How playback
+  pitch is determined*). The runtime pitch is `bank->sampleRate / FW64_N64_AUDIO_OUTPUT_RATE`.
+- Envelopes come from `soundDuration(aifc, outputRate)`. It uses the output rate, not the encode rate, because the
+  player divides `decayTime` by the pitch.
+
+**Voices and sound slots**
+- libnaudio supports only one sound player: `n_alSndpNew` registers itself as `n_syn->n_sndp`, and the `alSndp*`
+  macros drop the player argument. But `alSndpAllocate` takes any `ALSound*`, so music and effects can share it.
+- The sound player is created with `FW64_N64_SOUND_PLAYER_SOUNDS = FW64_N64_MAX_SOUNDS + 1` (9).
+  `alSndpAllocate` returns the lowest free id, so the music track can land in any slot.
+  - `sound_slots` grows to 9 entries, each with an `is_music` flag.
+  - `fw64Audio` gets `music_sound_id` (-1 when none).
+  - Effects stay limited to 8 at once: `play_sound` counts the effect slots in use and returns -1 at 8, before
+    allocating.
+- **Event queue: 4 events per sound** (`FW64_N64_SOUND_PLAYER_SOUNDS * 4` = 36, was `FW64_N64_MAX_SOUNDS * 2` = 16).
+  The queue holds the player's own frame event, one pending envelope event per allocated sound (two while it
+  releases: the pending `STOP` and the `END`), and every API event posted since the last audio frame. A recorded
+  track posts 3 at once (pitch, volume, play), and `stop_all_sounds` posts up to 8. 16 could already overflow with 8
+  effects. When the queue is full, `n_alEvtqPostEvent` drops the event silently, and a dropped stop would leave a
+  track that can't be stopped, so `stop_music_and_wait` would time out. A queue item (`N_ALEventListItem`) is about
+  32 bytes, so the change costs about 1 KB of the audio heap. Check the heap reading in the `audio_banks` debug
+  overlay.
+- Physical voices stay at 32 (24 sequence + 8 sounds). In recorded mode the sequence player has no sequence, so its
+  voices are free. In MIDI mode the 9th sound is never allocated.
+- The handle and slot helpers skip music slots:
+  - `fw64_n64_audio_get_sound_slot` rejects them, so an effect handle can never reach the music;
+  - `stop_all_sounds` and `all_sounds_finished` ignore them, so loading a sound bank doesn't stop the music.
+- `update_sounds` runs over all 9 slots. When the music slot is freed, it sets `music_sound_id = -1`. The 4 handle
+  slot bits already fit 9 slots.
+
+**Music path (`audio.c`)**
+- **Structs:** `fw64MusicHeader` gets `uint32_t type`. `fw64MusicBank` gets `type` and `ALBank* bank`.
+- **Loading:** a recorded bank reads only the `.ctl` (`fw64_n64_audio_read_rom` and `alBnkfNew`, as for sound banks).
+  It has no `seq_file` and doesn't call `alCSPSetBank`.
+- **Idle check:** `music_player_idle` depends on the type:
+  - MIDI: as now;
+  - recorded: `music_sound_id == -1`, after `update_sounds`.
+
+  `stop_music_and_wait`, the PENDING state (a track change waits for the old track's 20 ms release) and bank
+  switching all reuse it. The music state machine is unchanged.
+- **Starting a recorded track:**
+  1. `alSndpAllocate(bank->instArray[0]->soundArray[track])`, and mark the slot STARTING with `is_music` set;
+  2. `alSndpSetSound(id)`, `alSndpSetPitch(rate / output rate)`, `alSndpSetVol(music_volume × MAX_VOL)`;
+  3. `alSndpPlay`.
+
+  **Checked (2026-12-29):** the pitch and volume events are posted with no delay before the play event, and this
+  works. `n_alEvtqPostEvent` only inserts an item before another when `delta < nextItem->delta`, so events with the
+  same delta stay in the order they were posted. The `PITCH` and `VOL` handlers store `state->pitch` and `state->vol`
+  even while the sound is stopped, and `AL_SNDP_PLAY_EVT` reads both.
+
+  `alSndpAllocate` sets the starting volume to `32767 × sound->sampleVolume / AL_VOL_FULL`. `alSndpSetVol` replaces
+  it, which is correct while the pipeline writes `sampleVolume` 127. Say so in a comment.
+- **STARTING to PLAYING:** follows the music slot. When the slot is freed, the state goes to STOPPED.
+- **Stopping:** `alSndpStop` on the music slot, reusing `stop_requested` for a stop sent before the track has
+  started.
+- **`play_music`:** the sequence length check only applies to MIDI banks.
+- **`set_music_volume`:** with an active music slot, `alSndpSetSound` then `alSndpSetVol`.
+- **Playback speed:** stored, but the tempo update only runs for MIDI. Document this in `audio.h`.
+
+**Pipeline**
+- **`AudioBankBuilder.js`:**
+  - `musicBankType(sourceDirectory)` returns `"midi"` or `"recorded"`. It throws when `.mid`/`.midi` and `.ogg` are
+    mixed, or when there are no tracks. `.desktop_ogg` and other files are ignored, as now.
+  - `buildSoundBank` gains:
+    - `options.sampleRate`: the encode rate, defaulting to `outputRate`, validated as an integer between 1 and
+      `outputRate`; it goes to `convertToAiff` and `SoundBankData`;
+    - `options.fileTypes`, defaulting to `SupportedSoundFileTypes`.
+
+    Durations keep using `outputRate`.
+  - New `buildRecordedMusicBank(sourceDir, name, workDir, {sampleRate = 22050})` wraps `buildSoundBank` with
+    `fileTypes {".ogg"}`. It returns `{ctlPath, tblPath, tracks}`.
+  - **Track length limit:** `buildRecordedMusicBank` throws, naming the file and its length, if a track is longer than
+    `MaxRecordedTrackSeconds` (35 × 60). The length is real time: whole VADPCM frames × 16 ÷ the encode rate.
+    - **Why:** the sound player divides `decayTime` by the pitch and caps the result at `INT_MAX` µs, about
+      35.8 minutes (`_DivS32ByF32` in `n_sndplayer.c`). A longer track would end early with no error.
+    - The existing `decayTime` s32 check doesn't catch this. It allows about 52 minutes at 22050 Hz, because
+      `decayTime` uses the output rate.
+- **`SoundBankData.js` cleanup:** the constructor comment says libultra "plays every sound in a bank at this rate",
+  which is wrong (see *How playback pitch is determined*). Correct it: the runtime ignores the field, except as the
+  encode rate of a recorded music bank.
+- **`n64_libultra/MusicBankProcessor.js`:**
+  - Choose the build by type.
+  - For recorded banks, validate `sampleRate`. Warn that `soundFont`, `maxSampleRate` and `maxReleaseTime` are
+    ignored, like `_instrumentOptions`.
+  - For MIDI banks, warn that `sampleRate` only applies to recorded music banks and is ignored, in the same form as
+    the `maxSampleRate` warning.
+  - Write the 16-byte header (MIDI banks get type 0).
+  - Write a short report: the rate, `.tbl` size and each track's duration.
+  - Write the `AudioHeader` track names from the source file names (`0_scale.ogg`), as desktop does, so both platforms
+    generate the same defines. MIDI banks keep `${song}.mid`.
+- **`desktop/MusicBankProcessor.js`:** throw when `.mid` and `.ogg` are mixed, so track indices can't differ between
+  platforms. `sampleRate` is ignored on desktop.
+
+**Test asset and example**
+- `scripts/n64_libultra/generate_recorded_test_tracks.sh` runs ffmpeg (`aevalsrc`) in the n64_libultra container and
+  writes two `.ogg` files to `assets/music/recorded/`, which are committed. It encodes with `-c:a libvorbis`, which needs the
+  rebuilt image, see Step 1.
+  - `0_scale.ogg`: 15 s, a C major scale from C4 up to C5 and back down, with one note per second. A wrong pitch or speed is obvious by ear and
+    against desktop, and the length can be timed.
+  - `1_stereo.ogg`: about 8 s, 440 Hz left and 660 Hz right. Both tones should be heard on N64.
+- `examples/audio_banks`: add `musicbank3` (`{"dir": "music/recorded"}`) to `assets.json`, and add it to
+  `music_banks` in `game.c` (`MUSIC_BANK_COUNT` 3).
+
+### Steps
+Each step ends with the user building and testing outside the sandbox.
+1. **Pipeline:** `musicBankType`, `buildSoundBank` `sampleRate`/`fileTypes`, `buildRecordedMusicBank`, both
+   `MusicBankProcessor`s and the 16-byte header.
+   - Also: the 35-minute track check, the `sampleRate` warning for MIDI banks, the `AudioHeader` track names and the
+     `SoundBankData.js` comment fix.
+   - Host tests:
+     - `musicBankType`: all MIDI, all `.ogg`, mixed, empty, `.desktop_ogg` ignored;
+     - `sampleRate` validation, and the warning on a MIDI bank;
+     - the header layout;
+     - the track length check: 35 minutes passes, one VADPCM frame more fails;
+     - track names: the N64 and desktop processors give `AudioHeader` the same names for the same `.ogg` directory,
+       so the generated defines match.
+   - Container tests: `buildRecordedMusicBank` on ffmpeg-generated tones in a temp directory:
+     - `bankSampleRate(ctl)` is 22050;
+     - the `.aiff` files are mono at 22050 Hz;
+     - `decayTime` equals the frame count × 1e6 / 32000;
+     - track order follows the sorted listing;
+     - a mix is rejected.
+   - The runtime must read the 16-byte header in the same change (`fw64MusicHeader` gets `type`), or MIDI banks
+     break.
+   - **Changes (2026-12-29):**
+     - New `pipeline/MusicBankType.js`, shared by both platforms: `detect(sourceDirectory, name)` returns `"midi"` or
+       `"recorded"`, and holds the file type sets. It replaces the planned `AudioBankBuilder.musicBankType`, because
+       desktop needs the same check.
+     - `AudioBankBuilder.js`:
+       - `buildSoundBank` gains the `sampleRate`, `fileTypes` and `maxSoundSeconds` options, and also returns `files`
+         (the source file names) and `sampleCounts`;
+       - new `buildRecordedMusicBank`, which returns `{ctlPath, tblPath, tracks, files, durations, sampleRate}`;
+       - new helpers `soundFiles`, `soundSampleCount`, `validateSampleRate` and `validateSoundLength`;
+       - new constants `DefaultRecordedSampleRate` (22050) and `MaxRecordedTrackSeconds` (2100).
+     - `n64_libultra/MusicBankProcessor.js`:
+       - is split into `_processMidi` and `_processRecorded`;
+       - new `musicBankHeader(trackCount, index, sequenceBankSize, type)` writes the 16-byte header;
+       - new `trackFiles(type, result)` gives the names for `AudioHeader`;
+       - new `_recordedOptions` and `recordedReportText`;
+       - `_instrumentOptions` warns about `sampleRate`.
+     - `desktop/MusicBankProcessor.js` calls `MusicBankType.detect` before writing anything.
+     - `SoundBankData.js`: the `sampleRate` comment is corrected.
+     - `audio.c`: `fw64MusicHeader` gets `type`, and the `FW64_N64_MUSIC_BANK_TYPE_*` defines are added.
+       `fw64_audio_load_musicbank_asset` returns 0 for a recorded bank until Step 2.
+     - Tests:
+       - new `pipeline/tests/n64_libultra/RecordedMusicBank.test.js` (9 host tests, 2 container tests);
+       - `Pipeline.test.js` checks the type field and reads the sequence bank from offset 16.
+     - The mixed-bank rejection is a host test, on both processors, rather than a container test.
+   - **Finding:** the container's ffmpeg (`ffmpeg-hvqm2`, built with `--disable-autodetect`) had no libvorbis, only
+     ffmpeg's own Vorbis encoder, which is experimental and stereo only.
+     - The Dockerfile now builds ffmpeg with `--enable-libvorbis` (`libvorbis-dev` in the build stage, `libogg0`,
+       `libvorbis0a` and `libvorbisenc2` in the image).
+     - The tool checks also require the `libvorbis` encoder, the `ogg` muxer and the `aevalsrc` filter.
+     - Decoding still uses ffmpeg's native Vorbis decoder, which ffmpeg prefers over libvorbis, so existing sound
+       banks are unchanged.
+     - The container tests and the Step 3 generator use `-c:a libvorbis`.
+   - **Case-independent extensions (2026-12-29):**
+     - `MusicBankType.fileExtension` lowercases the extension. `detect`, both music bank processors and the N64
+       `buildMusicBank` use it.
+     - The desktop sound bank processor also compares in lower case, as N64 already did.
+     - N64 MIDI banks now accept `.midi` as well as `.mid`, as desktop did, so a `.midi` file can't shift track
+       numbers between platforms.
+     - No example asset is affected.
+   - *Status: complete (2026-12-29). The user rebuilt the image with libvorbis, and `check_audio.sh` passes (tool
+     checks and all pipeline tests). `audio_banks` works as before on n64_libultra and desktop.*
+2. **Runtime:** the sound slots and the music path above. Document in `audio.h` that the playback speed is ignored
+   for recorded tracks.
+   - Also: the event queue goes to 4 events per sound, and a comment explains the `sampleVolume` assumption.
+   - Record the audio heap reading before and after.
+   - **Changes (2026-12-29):**
+     - `audio.h`:
+       - adds `FW64_N64_SOUND_PLAYER_SOUNDS` (9) and the `fw64N64MusicBankType` enum;
+       - `fw64N64SoundSlot.is_music`;
+       - `fw64MusicBank` gets `type` and `bank`;
+       - `fw64Audio` gets `music_sound_id`, and `sound_slots` grows to 9.
+     - `audio_mgr.h`: `FW64_N64_AUDIO_OUTPUT_RATE` moved here from `audio_mgr.c`, for the pitch.
+     - `audio.c`, sounds:
+       - the sound player has 9 sounds and 36 events (`FW64_N64_SOUND_PLAYER_EVENTS_PER_SOUND`);
+       - `play_sound` refuses a 9th effect (`fw64_n64_audio_sound_effect_count`);
+       - handles never reach a music slot;
+       - `stop_all_sounds` and `all_sounds_finished` skip it;
+       - freeing the music slot clears `music_sound_id`.
+       - New `fw64_n64_audio_stop_sound_slot` is shared by `stop_sound`, `stop_all_sounds` and the music path. It
+         sends a stop once per sound: a second stop would only cost an event, because the player ignores a stop for a
+         sound that is already releasing.
+     - `audio.c`, music:
+       - `load_musicbank_asset` reads only the `.ctl` for a recorded bank;
+       - `music_player_idle` depends on the type (recorded: runs `update_sounds`, then checks
+         `music_sound_id == -1`);
+       - new `fw64_n64_audio_start_recorded_track`, `fw64_n64_audio_music_track_playing` and
+         `fw64_n64_audio_stop_music_track`;
+       - the sequence length check, the tempo update and `set_music_playback_speed` only apply to MIDI;
+       - `set_music_volume` also sets the volume of the music slot.
+     - **Change from the design:** `fw64_n64_audio_update` now updates sounds before music, so a recorded track's
+       state follows its slot in the same frame. MIDI is unaffected.
+     - `src/framework64/audio.h`: documents recorded tracks (their own slot, sound bank loads don't stop them) and
+       that the playback speed only applies to MIDI tracks.
+   - **Verification** (the recorded path can only be heard after Step 3):
+     - the N64 and desktop builds;
+     - `audio_banks` MIDI banks and sound effects behave as before, including 8 effects at once with a 9th refused;
+     - the audio heap reading (154,704 bytes before).
+   - **Build fix:** `fw64_n64_audio_stop_sound_slot` needs `(void)audio;`. The libnaudio `alSndp*` macros drop
+     their player argument, so `audio` counts as unused, and warnings are errors.
+   - **Audio heap:** 155,312 / 163,840 bytes, up 608 bytes from 154,704 (20 more queue events and a 9th sound
+     state). 8,528 bytes remain free.
+   - *Status: complete on Ares (2026-12-29). The user built `audio_banks`, and MIDI music and sound effects work as
+     before.*
+3. **Test asset and example:** the generator script, `assets/music/recorded/`, and `musicbank3` in `audio_banks`.
+   - **Changes (2026-12-29):**
+     - `scripts/n64_libultra/generate_recorded_test_tracks.sh` runs ffmpeg in the container (libvorbis, `-q:a 6`,
+       44.1 kHz). It writes `assets/music/recorded/0_scale.ogg` and `1_stereo.ogg`, then prints their format with
+       ffprobe. Each note and tone fades in and out over a few milliseconds so the note changes don't click.
+       - `0_scale.ogg` is mono: 15 notes of 1 s each, joined with `concat`.
+       - `1_stereo.ogg` is stereo.
+     - `examples/audio_banks`:
+       - `musicbank3` (`music/recorded`, default `sampleRate`) in `assets.json`, and `MUSIC_BANK_COUNT` 3 in
+         `game.c`;
+       - the music column also shows the music state (`fw64_audio_get_music_status`) and the volume;
+       - L and R lower and raise the music volume in steps of 0.1 (`AudioState.music_volume`, in tenths).
+     - The user asked for text only, with no button sprites, because they plan to rework the example.
+   - **Fix:** the script's ffprobe check passed both files to one ffprobe call, which accepts only one input. It now
+     runs ffprobe once per file.
+   - *Status: complete (2026-12-29). The tracks are 15.000 s mono and 8.000 s stereo at 44.1 kHz. Bank 3 loads and
+     plays on n64_libultra (Ares) and desktop.*
+4. **Listening** on Ares, then on hardware:
+   - bank 3, track 0: the scale plays at the right pitch and speed (compare with desktop), and the state goes to
+     Stopped at about 15 s;
+   - track 1: both tones are heard;
+   - switching tracks and banks while playing, stopping, the same-track no-op and the volume control all work;
+   - effects play over a recorded track (up to 8), and loading a sound bank doesn't stop the music;
+   - MIDI banks behave as before;
+   - the debug counters show no DMA misses;
+   - desktop: bank 3 plays in stereo.
+   - *Status: passed on Ares and desktop (2026-12-29). Every item passed the user's listening tests. Hardware is
+     pending.*
+
+### Follow-ups
+- **Retire `matthewcpp/midi2snd`.** The desktop pipeline still converts MIDI to `.ogg` with this Docker image. The
+  user plans to retire it in a follow-up change, for example by rendering MIDI with the same SoundFont in the desktop
+  pipeline (see Phase 4 *Follow-ups*).
+- Other formats for recorded tracks (`.wav`, `.flac`), which need a desktop conversion to `.ogg` or a runtime change.
+- A seamless loop using VADPCM loop points, which doesn't fit the current "play once, report stopped" model.
+- Playback speed for recorded tracks (a pitch change, like speeding up a tape).
+- **Republish `matthewcpp/framework64_n64_libultra`** with the libvorbis ffmpeg build. Until then, the published
+  image fails the Dockerfile's new tool checks and the recorded music container tests.
+- A hardware run of the Step 4 checklist.
 
 ## Plan
 
@@ -1247,6 +1507,7 @@ Decided with the user (2026-12-28), to be planned in detail as its own phase:
 - **Phase 4 – SoundFont instrument banks:** planned, see *Phase 4* above.
 - **Step 3b – remove NuSystem audio and give the heap the free RAM:** done (emulator), see *Follow-up: reclaiming audio
   memory (Step 3b)*. Hardware checks are pending.
+- **Recorded music tracks:** done (emulator and desktop), see *Recorded music tracks*. Hardware checks are pending.
 
 ## Open items
 - Check how libultra's compact sequence player handles a program change on channel 10.

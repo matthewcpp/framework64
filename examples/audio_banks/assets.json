@@ -60,6 +60,10 @@
             "dir": "music/bank2",
             "soundFont": "https://drive.google.com/uc?export=download&id=1t7gVlWR_HDQ17UpqrCr24VeljtL9TYEV",
             "maxSampleRate": 22050
+        },
+        {
+            "name": "musicbank3",
+            "dir": "music/recorded"
         }
     ]
 }

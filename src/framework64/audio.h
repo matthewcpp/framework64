@@ -67,6 +67,9 @@ fw64AudioStatus fw64_audio_get_sound_status(fw64Audio* audio, int handle);
 
 /**
  * @brief Loads a music bank, replacing the current music bank.
+ * A music bank holds either MIDI tracks or recorded tracks (.ogg files), see the asset pipeline.  On N64 a recorded
+ * track plays through the sound player in a slot of its own, so it does not reduce the number of sounds which can
+ * play at once, and loading a sound bank does not stop it.
  * Any playing music is stopped.  On N64 this waits (up to about 2 seconds) for the last notes to finish releasing
  * before the previous bank is freed.
  *
@@ -101,7 +104,7 @@ float fw64_audio_get_playback_speed(fw64Audio* audio);
 /**
  * @brief Sets the music playback speed as a multiple of the track's tempo, for example 2.0 plays twice as fast.
  * The speed applies across tempo changes in the track and to subsequent tracks.  Values <= 0 are ignored.
- * Currently only supported on N64.
+ * Currently only supported for MIDI tracks on N64, recorded tracks always play at normal speed.
  */
 void fw64_audio_set_music_playback_speed(fw64Audio* audio, float speed);
 

@@ -15,6 +15,12 @@
 
 #include <stdint.h>
 
+/**
+ * Output rate of the synthesizer, matching N64Defs.AudioOutputRate in the pipeline.  A sound plays at its encode rate
+ * when its pitch is encode rate / output rate.
+ */
+#define FW64_N64_AUDIO_OUTPUT_RATE 32000
+
 /** Incremented by the audio thread after each audio frame has been processed by the RSP */
 extern volatile u32 fw64_n64_audio_mgr_frame;
 

@@ -9,6 +9,12 @@
 /** Maximum number of sounds playing at once.  Physical voices (32) = sequence voices (24) + sounds (8). */
 #define FW64_N64_MAX_SOUNDS 8
 
+/**
+ * Sounds allocated in the sound player: the sound effects and one for a recorded music track.  A recorded track only
+ * plays when the sequence player has no sequence, so this needs no extra physical voice.
+ */
+#define FW64_N64_SOUND_PLAYER_SOUNDS (FW64_N64_MAX_SOUNDS + 1)
+
 typedef struct {
     uint32_t ctrl_file_address;
     uint32_t ctrl_file_size;
@@ -44,17 +50,32 @@ typedef struct {
     uint32_t start_frame;
     /** stop_sound was called, the sound will be stopped as soon as it is playing */
     int stop_requested;
+    /** the slot plays a recorded music track rather than a sound effect, sound handles cannot refer to it */
+    int is_music;
 } fw64N64SoundSlot;
 
+typedef enum {
+    /** tracks are MIDI sequences played by the sequence player */
+    FW64_N64_MUSIC_BANK_MIDI = 0,
+    /** tracks are sounds played by the sound player, see FW64_N64_SOUND_PLAYER_SOUNDS */
+    FW64_N64_MUSIC_BANK_RECORDED = 1
+} fw64N64MusicBankType;
+
 typedef struct {
+    fw64N64MusicBankType type;
     uint32_t track_count;
     uint32_t seq_file_address;
     uint32_t ctrl_file_address;
     uint32_t ctrl_file_size;
     uint32_t tbl_file_address;
-    /** instrument bank control data and sequence bank header read from ROM, allocated with the default allocator */
+    /**
+     * instrument bank control data and sequence bank header read from ROM, allocated with the default allocator.
+     * A recorded bank has no sequence bank, seq_file is NULL.
+     */
     ALBankFile* bank_file;
     ALSeqFile* seq_file;
+    /** the bank's instruments, or for a recorded bank one instrument holding a sound per track */
+    ALBank* bank;
 } fw64MusicBank;
 
 struct fw64Audio {
@@ -68,7 +89,9 @@ struct fw64Audio {
     float music_volume;
 
     fw64SoundBank sound_bank;
-    fw64N64SoundSlot sound_slots[FW64_N64_MAX_SOUNDS];
+    fw64N64SoundSlot sound_slots[FW64_N64_SOUND_PLAYER_SOUNDS];
+    /** sound player id of the slot playing a recorded music track, -1 when none is allocated */
+    ALSndId music_sound_id;
 
     fw64MusicBank music_bank;
     fw64N64MusicState music_state;

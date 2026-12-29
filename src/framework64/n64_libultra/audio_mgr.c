@@ -13,7 +13,6 @@
 // Measured usage is 154,704 bytes, this leaves ~9 KB
 #define FW64_N64_AUDIO_HEAP_SIZE 0x28000
 
-#define FW64_N64_AUDIO_OUTPUT_RATE 32000
 #define FW64_N64_AUDIO_PHYSICAL_VOICES 32
 #define FW64_N64_AUDIO_MAX_UPDATES 128
 

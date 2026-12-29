@@ -36,13 +36,19 @@
 #define FW64_N64_MUSIC_EVENTS 48
 #define FW64_N64_MUSIC_CHANNELS 16
 
-_Static_assert(FW64_N64_MAX_SOUNDS <= FW64_N64_SOUND_HANDLE_SLOT_MASK + 1, "sound slot index must fit in the sound handle");
+// Sound player events per sound.  The queue holds the player's own frame event, a pending envelope event for each
+// allocated sound (two while it releases) and every event posted since the last audio frame: a recorded track posts
+// three at once, stopping all sounds one per sound.  An event posted to a full queue is silently dropped.
+#define FW64_N64_SOUND_PLAYER_EVENTS_PER_SOUND 4
+
+_Static_assert(FW64_N64_SOUND_PLAYER_SOUNDS <= FW64_N64_SOUND_HANDLE_SLOT_MASK + 1, "sound slot index must fit in the sound handle");
 
 static void fw64_n64_audio_update_sounds(fw64Audio* audio);
 static void fw64_n64_audio_stop_all_sounds(fw64Audio* audio);
 static void fw64_n64_audio_update_music(fw64Audio* audio);
 static int fw64_n64_audio_stop_music_and_wait(fw64Audio* audio);
 static void fw64_n64_audio_free_music_bank(fw64Audio* audio);
+static void fw64_n64_audio_stop_music_track(fw64Audio* audio);
 
 void fw64_n64_audio_init(fw64Audio* audio) {
     fw64_n64_audio_mgr_init();
@@ -51,7 +57,7 @@ void fw64_n64_audio_init(fw64Audio* audio) {
     alCSPNew(&audio->music_player, &seqp_config);
     audio->music_sequence_data = fw64_n64_audio_mgr_alloc(FW64_N64_SEQUENCE_BUFFER_SIZE);
 
-    ALSndpConfig sndp_config = {FW64_N64_MAX_SOUNDS, FW64_N64_MAX_SOUNDS * 2, fw64_n64_audio_mgr_get_heap()};
+    ALSndpConfig sndp_config = {FW64_N64_SOUND_PLAYER_SOUNDS, FW64_N64_SOUND_PLAYER_SOUNDS * FW64_N64_SOUND_PLAYER_EVENTS_PER_SOUND, fw64_n64_audio_mgr_get_heap()};
     alSndpNew(&audio->sound_player, &sndp_config);
 
     // the audio heap is sized to the measured usage, running out of it is a fatal error
@@ -65,6 +71,7 @@ void fw64_n64_audio_init(fw64Audio* audio) {
     memset(&audio->sound_bank, 0, sizeof(fw64SoundBank));
     memset(&audio->music_bank, 0, sizeof(fw64MusicBank));
     memset(&audio->sound_slots[0], 0, sizeof(audio->sound_slots));
+    audio->music_sound_id = -1;
 
     audio->music_state = FW64_N64_MUSIC_STOPPED;
     audio->music_track = 0;
@@ -76,8 +83,9 @@ void fw64_n64_audio_init(fw64Audio* audio) {
 }
 
 void fw64_n64_audio_update(fw64Audio* audio) {
-    fw64_n64_audio_update_music(audio);
+    // sounds first: the state of a recorded music track follows its sound slot
     fw64_n64_audio_update_sounds(audio);
+    fw64_n64_audio_update_music(audio);
 }
 
 /*
@@ -96,13 +104,14 @@ static fw64N64SoundSlot* fw64_n64_audio_get_sound_slot(fw64Audio* audio, int han
     int slot_index = handle & FW64_N64_SOUND_HANDLE_SLOT_MASK;
     uint32_t generation = (uint32_t)handle >> FW64_N64_SOUND_HANDLE_SLOT_BITS;
 
-    if (slot_index >= FW64_N64_MAX_SOUNDS) {
+    if (slot_index >= FW64_N64_SOUND_PLAYER_SOUNDS) {
         return NULL;
     }
 
     fw64N64SoundSlot* slot = &audio->sound_slots[slot_index];
 
-    if (slot->state == FW64_N64_SOUND_SLOT_FREE || slot->generation != generation) {
+    // a handle to a sound effect which has finished cannot reach a music track which reused its slot
+    if (slot->state == FW64_N64_SOUND_SLOT_FREE || slot->generation != generation || slot->is_music) {
         return NULL;
     }
 
@@ -110,15 +119,48 @@ static fw64N64SoundSlot* fw64_n64_audio_get_sound_slot(fw64Audio* audio, int han
 }
 
 static void fw64_n64_audio_free_sound_slot(fw64Audio* audio, fw64N64SoundSlot* slot, ALSndId id) {
-    (void)audio;
     alSndpDeallocate(&audio->sound_player, id);
     slot->state = FW64_N64_SOUND_SLOT_FREE;
     slot->generation = (slot->generation + 1) & FW64_N64_SOUND_HANDLE_GENERATION_MASK;
     slot->stop_requested = 0;
+
+    if (slot->is_music) {
+        slot->is_music = 0;
+        audio->music_sound_id = -1;
+    }
+}
+
+/** Sends a stop event for an allocated sound, or once it is playing if it has not started yet */
+static void fw64_n64_audio_stop_sound_slot(fw64Audio* audio, fw64N64SoundSlot* slot, ALSndId id) {
+    (void)audio;
+    if (slot->stop_requested) {
+        return;
+    }
+
+    slot->stop_requested = 1;
+
+    // a sound which has not started yet is stopped by fw64_n64_audio_update_sounds once it is playing
+    if (slot->state == FW64_N64_SOUND_SLOT_PLAYING) {
+        alSndpSetSound(&audio->sound_player, id);
+        alSndpStop(&audio->sound_player);
+    }
+}
+
+/** Returns the number of sound effects allocated in the sound player, playing or not yet freed */
+static int fw64_n64_audio_sound_effect_count(fw64Audio* audio) {
+    int count = 0;
+
+    for (int i = 0; i < FW64_N64_SOUND_PLAYER_SOUNDS; i++) {
+        if (audio->sound_slots[i].state != FW64_N64_SOUND_SLOT_FREE && !audio->sound_slots[i].is_music) {
+            count += 1;
+        }
+    }
+
+    return count;
 }
 
 static void fw64_n64_audio_update_sounds(fw64Audio* audio) {
-    for (ALSndId id = 0; id < FW64_N64_MAX_SOUNDS; id++) {
+    for (ALSndId id = 0; id < FW64_N64_SOUND_PLAYER_SOUNDS; id++) {
         fw64N64SoundSlot* slot = &audio->sound_slots[id];
 
         if (slot->state == FW64_N64_SOUND_SLOT_FREE) {
@@ -148,19 +190,13 @@ static void fw64_n64_audio_update_sounds(fw64Audio* audio) {
     }
 }
 
+/** Stops all sound effects, a recorded music track keeps playing */
 static void fw64_n64_audio_stop_all_sounds(fw64Audio* audio) {
-    for (ALSndId id = 0; id < FW64_N64_MAX_SOUNDS; id++) {
+    for (ALSndId id = 0; id < FW64_N64_SOUND_PLAYER_SOUNDS; id++) {
         fw64N64SoundSlot* slot = &audio->sound_slots[id];
 
-        if (slot->state == FW64_N64_SOUND_SLOT_FREE) {
-            continue;
-        }
-
-        slot->stop_requested = 1;
-
-        if (slot->state == FW64_N64_SOUND_SLOT_PLAYING) {
-            alSndpSetSound(&audio->sound_player, id);
-            alSndpStop(&audio->sound_player);
+        if (slot->state != FW64_N64_SOUND_SLOT_FREE && !slot->is_music) {
+            fw64_n64_audio_stop_sound_slot(audio, slot, id);
         }
     }
 }
@@ -185,17 +221,11 @@ static void* fw64_n64_audio_read_rom(uint32_t rom_address, uint32_t size) {
 }
 
 static int fw64_n64_audio_all_sounds_finished(fw64Audio* audio) {
-    for (int i = 0; i < FW64_N64_MAX_SOUNDS; i++) {
-        if (audio->sound_slots[i].state != FW64_N64_SOUND_SLOT_FREE) {
-            return 0;
-        }
-    }
-
-    return 1;
+    return fw64_n64_audio_sound_effect_count(audio) == 0;
 }
 
 /**
- * Stops all sounds and waits for the sound player to finish them.  Returns 0 if they did not finish in time.
+ * Stops all sound effects and waits for the sound player to finish them.  Returns 0 if they did not finish in time.
  * The audio thread has a higher priority than the game, so it processes the stop events while this thread waits.
  */
 static int fw64_n64_audio_stop_sounds_and_wait(fw64Audio* audio) {
@@ -232,6 +262,7 @@ typedef struct {
     uint32_t track_count;
     uint32_t bank_asset_id;
     uint32_t sequence_bank_size; // this is currently unused
+    uint32_t type; // fw64N64MusicBankType, written by the pipeline (n64_libultra/MusicBankProcessor.js)
 } fw64MusicHeader;
 
 int fw64_audio_load_soundbank_asset(fw64Audio* audio, fw64AssetDatabase* assets, fw64AssetId asset_id) {
@@ -294,10 +325,15 @@ int fw64_audio_play_sound(fw64Audio* audio, uint32_t sound_num) {
     // free the slots of any sounds which have finished since the last update
     fw64_n64_audio_update_sounds(audio);
 
+    // the remaining sound player slot is reserved for a recorded music track
+    if (fw64_n64_audio_sound_effect_count(audio) >= FW64_N64_MAX_SOUNDS) {
+        return -1;
+    }
+
     ALSound* sound = audio->sound_bank.bank->instArray[0]->soundArray[sound_num];
     ALSndId id = alSndpAllocate(&audio->sound_player, sound);
 
-    if (id < 0 || id >= FW64_N64_MAX_SOUNDS) {
+    if (id < 0 || id >= FW64_N64_SOUND_PLAYER_SOUNDS) {
         return -1;
     }
 
@@ -305,6 +341,7 @@ int fw64_audio_play_sound(fw64Audio* audio, uint32_t sound_num) {
     slot->state = FW64_N64_SOUND_SLOT_STARTING;
     slot->start_frame = FW64_N64_AUDIO_FRAME;
     slot->stop_requested = 0;
+    slot->is_music = 0;
 
     alSndpSetSound(&audio->sound_player, id);
     alSndpPlay(&audio->sound_player);
@@ -315,16 +352,8 @@ int fw64_audio_play_sound(fw64Audio* audio, uint32_t sound_num) {
 void fw64_audio_stop_sound(fw64Audio* audio, int handle) {
     fw64N64SoundSlot* slot = fw64_n64_audio_get_sound_slot(audio, handle);
 
-    if (!slot) {
-        return;
-    }
-
-    slot->stop_requested = 1;
-
-    // a sound which has not started yet is stopped by fw64_n64_audio_update_sounds once it is playing
-    if (slot->state == FW64_N64_SOUND_SLOT_PLAYING) {
-        alSndpSetSound(&audio->sound_player, (ALSndId)(handle & FW64_N64_SOUND_HANDLE_SLOT_MASK));
-        alSndpStop(&audio->sound_player);
+    if (slot) {
+        fw64_n64_audio_stop_sound_slot(audio, slot, (ALSndId)(handle & FW64_N64_SOUND_HANDLE_SLOT_MASK));
     }
 }
 
@@ -351,6 +380,10 @@ int fw64_audio_load_musicbank_asset(fw64Audio* audio, fw64AssetDatabase* assets,
     fw64_filesystem_read(&music_header, sizeof(fw64MusicHeader), 1, handle);
     fw64_filesystem_close(handle);
 
+    if (music_header.type != FW64_N64_MUSIC_BANK_MIDI && music_header.type != FW64_N64_MUSIC_BANK_RECORDED) {
+        return 0;
+    }
+
     // get the rom address of the sequence file which contains the compressed midi files
     uint32_t rom_address = fw64_n64_filesystem_get_rom_address(asset_id);
     uint32_t seq_file_address = rom_address + sizeof(fw64MusicHeader);
@@ -370,7 +403,7 @@ int fw64_audio_load_musicbank_asset(fw64Audio* audio, fw64AssetDatabase* assets,
     uint32_t ctrl_file_address = rom_address + sizeof(fw64SoundbankHeader);
     uint32_t tbl_file_address = ctrl_file_address + soundbank_header.ctrl_file_size;
 
-    // the current bank can only be freed once the sequence player is no longer playing from it
+    // the current bank can only be freed once nothing is playing from it
     if (!fw64_n64_audio_stop_music_and_wait(audio)) {
         return 0;
     }
@@ -385,6 +418,20 @@ int fw64_audio_load_musicbank_asset(fw64Audio* audio, fw64AssetDatabase* assets,
 
     alBnkfNew(bank_file, (u8*)tbl_file_address);
 
+    fw64MusicBank* music_bank = &audio->music_bank;
+    music_bank->ctrl_file_address = ctrl_file_address;
+    music_bank->ctrl_file_size = soundbank_header.ctrl_file_size;
+    music_bank->tbl_file_address = tbl_file_address;
+    music_bank->bank_file = bank_file;
+    music_bank->bank = bank_file->bankArray[0];
+
+    // the tracks of a recorded bank are the sounds of its instrument bank, it has no sequence bank
+    if (music_header.type == FW64_N64_MUSIC_BANK_RECORDED) {
+        music_bank->type = FW64_N64_MUSIC_BANK_RECORDED;
+        music_bank->track_count = music_header.track_count;
+        return 1;
+    }
+
     // the sequence bank header holds the sequence count followed by the offset and length of each sequence
     u8 seq_header_data[32];
     ALSeqFile* seq_header = OS_DCACHE_ROUNDUP_ADDR(seq_header_data);
@@ -393,23 +440,19 @@ int fw64_audio_load_musicbank_asset(fw64Audio* audio, fw64AssetDatabase* assets,
     ALSeqFile* seq_file = fw64_n64_audio_read_rom(seq_file_address, 4 + seq_header->seqCount * sizeof(ALSeqData));
 
     if (!seq_file) {
-        fw64_allocator_free(fw64_default_allocator(), bank_file);
+        fw64_n64_audio_free_music_bank(audio);
         return 0;
     }
 
     // converts the sequence offsets to ROM addresses
     alSeqFileNew(seq_file, (u8*)seq_file_address);
 
-    fw64MusicBank* music_bank = &audio->music_bank;
+    music_bank->type = FW64_N64_MUSIC_BANK_MIDI;
     music_bank->track_count = music_header.track_count;
     music_bank->seq_file_address = seq_file_address;
-    music_bank->ctrl_file_address = ctrl_file_address;
-    music_bank->ctrl_file_size = soundbank_header.ctrl_file_size;
-    music_bank->tbl_file_address = tbl_file_address;
-    music_bank->bank_file = bank_file;
     music_bank->seq_file = seq_file;
 
-    alCSPSetBank(&audio->music_player, bank_file->bankArray[0]);
+    alCSPSetBank(&audio->music_player, music_bank->bank);
 
     return 1;
 }
@@ -428,6 +471,10 @@ void fw64_audio_unload_musicbank(fw64Audio* audio) {
     read into the player's data buffer, so a new track may only be loaded once the player has
     completely stopped: stopping is asynchronous and the previous sequence keeps reading the buffer while its notes
     release.  Until then a requested track is pending and is started by fw64_n64_audio_update_music.
+
+    A recorded track is a sound played by the sound player, in the slot reserved for music (see
+    FW64_N64_SOUND_PLAYER_SOUNDS).  The music state follows that slot, and a new track waits in the same way for the
+    previous track's sound to finish its release and be freed.
 */
 
 static void fw64_n64_audio_send_music_command(fw64Audio* audio, int play) {
@@ -441,8 +488,18 @@ static void fw64_n64_audio_send_music_command(fw64Audio* audio, int play) {
     audio->music_command_frame = FW64_N64_AUDIO_FRAME;
 }
 
-/** The sequence player is stopped and has processed every command sent to it */
+/**
+ * Nothing is playing from the music bank: the sequence player is stopped and has processed every command sent to it,
+ * and no recorded track is allocated in the sound player.
+ */
 static int fw64_n64_audio_music_player_idle(fw64Audio* audio) {
+    if (audio->music_bank.type == FW64_N64_MUSIC_BANK_RECORDED) {
+        // frees the music slot once its sound has stopped
+        fw64_n64_audio_update_sounds(audio);
+
+        return audio->music_sound_id == -1;
+    }
+
     return alCSPGetState(&audio->music_player) == AL_STOPPED &&
         FW64_N64_AUDIO_FRAME - audio->music_command_frame >= FW64_N64_MUSIC_COMMAND_FRAMES;
 }
@@ -475,7 +532,45 @@ static void fw64_n64_audio_free_music_bank(fw64Audio* audio) {
     memset(music_bank, 0, sizeof(fw64MusicBank));
 }
 
+/**
+ * Starts a recorded track in a newly allocated sound player slot.  The pitch and volume events are posted before the
+ * play event with the same delay, the event queue keeps their order and the play event reads both.
+ * The sound player sets a newly allocated sound's volume from the sound's sampleVolume, the pipeline writes 127 (full
+ * volume) so replacing it with the music volume loses nothing.
+ */
+static void fw64_n64_audio_start_recorded_track(fw64Audio* audio) {
+    ALBank* bank = audio->music_bank.bank;
+    ALSound* sound = bank->instArray[0]->soundArray[audio->music_track];
+    ALSndId id = alSndpAllocate(&audio->sound_player, sound);
+
+    // a slot is always free: sound effects are limited to FW64_N64_MAX_SOUNDS, and the previous track has been freed
+    if (id < 0 || id >= FW64_N64_SOUND_PLAYER_SOUNDS) {
+        audio->music_state = FW64_N64_MUSIC_STOPPED;
+        return;
+    }
+
+    fw64N64SoundSlot* slot = &audio->sound_slots[id];
+    slot->state = FW64_N64_SOUND_SLOT_STARTING;
+    slot->start_frame = FW64_N64_AUDIO_FRAME;
+    slot->stop_requested = 0;
+    slot->is_music = 1;
+    audio->music_sound_id = id;
+
+    // the bank's sample rate is the rate the tracks were encoded at
+    alSndpSetSound(&audio->sound_player, id);
+    alSndpSetPitch(&audio->sound_player, (f32)bank->sampleRate / FW64_N64_AUDIO_OUTPUT_RATE);
+    alSndpSetVol(&audio->sound_player, (s16)(audio->music_volume * FW64_N64_MAX_VOL));
+    alSndpPlay(&audio->sound_player);
+
+    audio->music_state = FW64_N64_MUSIC_STARTING;
+}
+
 static void fw64_n64_audio_start_music_track(fw64Audio* audio) {
+    if (audio->music_bank.type == FW64_N64_MUSIC_BANK_RECORDED) {
+        fw64_n64_audio_start_recorded_track(audio);
+        return;
+    }
+
     ALSeqData* seq_data = &audio->music_bank.seq_file->seqArray[audio->music_track];
 
     // PI DMA transfers an even number of bytes
@@ -530,6 +625,28 @@ static void fw64_n64_audio_update_music_tempo(fw64Audio* audio) {
     }
 }
 
+/** The current track is playing: the sequence player is playing, or the recorded track's sound has started */
+static int fw64_n64_audio_music_track_playing(fw64Audio* audio) {
+    if (audio->music_bank.type == FW64_N64_MUSIC_BANK_RECORDED) {
+        // the slot is PLAYING until its sound has stopped, including its release
+        return audio->music_sound_id != -1 && audio->sound_slots[audio->music_sound_id].state == FW64_N64_SOUND_SLOT_PLAYING;
+    }
+
+    return alCSPGetState(&audio->music_player) == AL_PLAYING;
+}
+
+/** Sends a stop to the current track */
+static void fw64_n64_audio_stop_music_track(fw64Audio* audio) {
+    if (audio->music_bank.type == FW64_N64_MUSIC_BANK_RECORDED) {
+        if (audio->music_sound_id != -1) {
+            fw64_n64_audio_stop_sound_slot(audio, &audio->sound_slots[audio->music_sound_id], audio->music_sound_id);
+        }
+    }
+    else {
+        fw64_n64_audio_send_music_command(audio, 0);
+    }
+}
+
 static void fw64_n64_audio_update_music(fw64Audio* audio) {
     switch (audio->music_state) {
         case FW64_N64_MUSIC_PENDING:
@@ -539,7 +656,7 @@ static void fw64_n64_audio_update_music(fw64Audio* audio) {
             break;
 
         case FW64_N64_MUSIC_STARTING:
-            if (alCSPGetState(&audio->music_player) == AL_PLAYING) {
+            if (fw64_n64_audio_music_track_playing(audio)) {
                 audio->music_state = FW64_N64_MUSIC_PLAYING;
             }
             else if (fw64_n64_audio_music_player_idle(audio)) {
@@ -550,7 +667,7 @@ static void fw64_n64_audio_update_music(fw64Audio* audio) {
 
         case FW64_N64_MUSIC_PLAYING:
             // the track has ended (AL_STOPPING while the last notes release)
-            if (alCSPGetState(&audio->music_player) != AL_PLAYING) {
+            if (!fw64_n64_audio_music_track_playing(audio)) {
                 audio->music_state = FW64_N64_MUSIC_STOPPED;
             }
             break;
@@ -559,7 +676,8 @@ static void fw64_n64_audio_update_music(fw64Audio* audio) {
             break;
     }
 
-    if (audio->music_state == FW64_N64_MUSIC_PLAYING) {
+    // the playback speed is applied to the tempo of a MIDI track, recorded tracks ignore it
+    if (audio->music_state == FW64_N64_MUSIC_PLAYING && audio->music_bank.type == FW64_N64_MUSIC_BANK_MIDI) {
         fw64_n64_audio_update_music_tempo(audio);
     }
 }
@@ -570,7 +688,7 @@ int fw64_audio_play_music(fw64Audio* audio, uint32_t track_num) {
     }
 
     // the sequence is read into a fixed size buffer
-    if (audio->music_bank.seq_file->seqArray[track_num].len > FW64_N64_SEQUENCE_BUFFER_SIZE) {
+    if (audio->music_bank.type == FW64_N64_MUSIC_BANK_MIDI && audio->music_bank.seq_file->seqArray[track_num].len > FW64_N64_SEQUENCE_BUFFER_SIZE) {
         return 0;
     }
 
@@ -587,7 +705,7 @@ int fw64_audio_play_music(fw64Audio* audio, uint32_t track_num) {
     else {
         // stop the current track, the requested track is started once the player has stopped
         if (audio->music_state != FW64_N64_MUSIC_PENDING) {
-            fw64_n64_audio_send_music_command(audio, 0);
+            fw64_n64_audio_stop_music_track(audio);
         }
 
         audio->music_state = FW64_N64_MUSIC_PENDING;
@@ -598,7 +716,7 @@ int fw64_audio_play_music(fw64Audio* audio, uint32_t track_num) {
 
 void fw64_audio_stop_music(fw64Audio* audio) {
     if (audio->music_state != FW64_N64_MUSIC_STOPPED) {
-        fw64_n64_audio_send_music_command(audio, 0);
+        fw64_n64_audio_stop_music_track(audio);
     }
 
     audio->music_state = FW64_N64_MUSIC_STOPPED;
@@ -610,6 +728,12 @@ void fw64_audio_set_music_volume(fw64Audio* audio, float volume) {
 
     audio->music_volume = volume;
     alCSPSetVol(&audio->music_player, (s16)(volume * FW64_N64_MAX_VOL));
+
+    // a recorded track which has not started yet receives the volume with its play event
+    if (audio->music_sound_id != -1) {
+        alSndpSetSound(&audio->sound_player, audio->music_sound_id);
+        alSndpSetVol(&audio->sound_player, (s16)(volume * FW64_N64_MAX_VOL));
+    }
 }
 
 fw64AudioStatus fw64_audio_get_music_status(fw64Audio* audio) {
@@ -629,8 +753,8 @@ void fw64_audio_set_music_playback_speed(fw64Audio* audio, float speed) {
 
     audio->music_playback_speed = speed;
 
-    // the tempo is applied by fw64_n64_audio_update_music_tempo
-    if (audio->music_state == FW64_N64_MUSIC_PLAYING && audio->music_base_tempo != 0) {
+    // the tempo is applied by fw64_n64_audio_update_music_tempo, recorded tracks ignore the playback speed
+    if (audio->music_state == FW64_N64_MUSIC_PLAYING && audio->music_bank.type == FW64_N64_MUSIC_BANK_MIDI && audio->music_base_tempo != 0) {
         int32_t speed_tempo = (int32_t)(audio->music_base_tempo / speed);
         alCSPSetTempo(&audio->music_player, speed_tempo);
         audio->music_requested_tempo = speed_tempo;

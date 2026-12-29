@@ -11,7 +11,9 @@ const SoundReleaseTime = 20000;
  */
 class SoundBankData {
     /**
-     * @param sampleRate sample rate of all sounds in the bank, libultra plays every sound in a bank at this rate
+     * @param sampleRate rate the sounds in the bank are encoded at, stored as the bank's sample rate.  The synthesizer
+     * does not read it, playback speed is the output rate times the pitch.  The runtime only uses it as the encode rate
+     * of a recorded music bank, to compute the pitch its tracks are played at.
      * @param options.legacyEnvelope set to true to share the envelope of framework64-audio-container between all
      * sounds instead, which fades every sound to silence over 4 seconds.  Only used to reproduce the legacy output.
      */

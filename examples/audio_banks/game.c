@@ -81,9 +81,10 @@ void scene_view_draw(SceneView* scene_view) {
 
 // --- Controller
 #define SOUND_BANK_COUNT 2
-#define MUSIC_BANK_COUNT 2
+#define MUSIC_BANK_COUNT 3
 static int sound_banks[SOUND_BANK_COUNT] = { FW64_ASSET_soundbank_soundbank1, FW64_ASSET_soundbank_soundbank2 };
-static int music_banks[MUSIC_BANK_COUNT] = { FW64_ASSET_musicbank_musicbank1, FW64_ASSET_musicbank_musicbank2 };
+// musicbank3 holds recorded tracks rather than MIDI
+static int music_banks[MUSIC_BANK_COUNT] = { FW64_ASSET_musicbank_musicbank1, FW64_ASSET_musicbank_musicbank2, FW64_ASSET_musicbank_musicbank3 };
 
 static void controller_change_sound_bank(Controller* controller, int delta) {
     controller->audio_state->sound_bank += delta;
@@ -130,6 +131,20 @@ static void controller_change_music_bank(Controller* controller, int delta) {
     controller->audio_state->music_track = 0;
 }
 
+static void controller_change_music_volume(Controller* controller, int delta) {
+    controller->audio_state->music_volume += delta;
+
+    if (controller->audio_state->music_volume < 0) {
+        controller->audio_state->music_volume = 0;
+    }
+
+    if (controller->audio_state->music_volume > 10) {
+        controller->audio_state->music_volume = 10;
+    }
+
+    fw64_audio_set_music_volume(controller->engine->audio, controller->audio_state->music_volume / 10.0f);
+}
+
 static void controller_change_music_track(Controller* controller, int delta) {
     int music_track_count = (int)fw64_audio_music_track_count(controller->engine->audio);
     controller->audio_state->music_track += delta;
@@ -152,6 +167,9 @@ void controller_init(Controller* controller, fw64Engine* engine, AudioState* aud
 
     controller->audio_state->music_bank = -1;
     controller_change_music_bank(controller, 1);
+
+    controller->audio_state->music_volume = 10;
+    controller_change_music_volume(controller, 0);
 }
 
 void controller_update(Controller* controller) {
@@ -190,6 +208,12 @@ void controller_update(Controller* controller) {
 
     if (fw64_input_controller_button_pressed(controller->engine->input, 0, FW64_N64_CONTROLLER_BUTTON_DPAD_DOWN))
         controller_change_music_bank(controller, -1);
+
+    if (fw64_input_controller_button_pressed(controller->engine->input, 0, FW64_N64_CONTROLLER_BUTTON_R))
+        controller_change_music_volume(controller, 1);
+
+    if (fw64_input_controller_button_pressed(controller->engine->input, 0, FW64_N64_CONTROLLER_BUTTON_L))
+        controller_change_music_volume(controller, -1);
 }
 
 // --- UI
@@ -244,6 +268,16 @@ static void draw_music_controls(UI* ui) {
 
     fw64_spritebatch_draw_sprite_slice(sprite_batch, ui->buttons, 12, offset + 10, 55);
     fw64_spritebatch_draw_sprite_slice(sprite_batch, ui->buttons, 13, offset + 10, 70);
+
+    int playing = fw64_audio_get_music_status(ui->engine->audio) == FW64_AUDIO_PLAYING;
+    fw64_spritebatch_draw_string(sprite_batch, ui->font, "State:", offset + 10, 90);
+    fw64_spritebatch_draw_string(sprite_batch, ui->font, playing ? "Playing" : "Stopped", offset + 55, 90);
+
+    // L and R lower and raise the volume
+    int volume = ui->audio_state->music_volume;
+    sprintf(buffer, "%d.%d L/R", volume / 10, volume % 10);
+    fw64_spritebatch_draw_string(sprite_batch, ui->font, "Vol:", offset + 10, 105);
+    fw64_spritebatch_draw_string(sprite_batch, ui->font, buffer, offset + 55, 105);
 }
 
 #if defined(FW64_PLATFORM_N64_LIBULTRA) && defined(FW64_N64_AUDIO_DEBUG)
