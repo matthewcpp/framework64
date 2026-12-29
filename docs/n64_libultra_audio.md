@@ -5,7 +5,7 @@ This document records how we decided to retire the
 Docker image) and fold its work into the n64_libultra pipeline. It covers what we investigated, what we
 found, and what we decided along the way. It is updated at the end of each phase.
 
-Status: **Phase 0 and Phase 1 complete. Intended changes 1–5 complete. Retiring the container repo is pending. Phase 3 (runtime fixes) complete. Phase 4 (SoundFont instrument banks) steps 1–6 complete, and step 7 (listening and tuning) done for the `audio_banks` songs. Open follow-ups: Step 3b (reclaim audio memory, including more sequence voices), GS drum kit selection, layer loudness compensation, desktop SoundFont rendering, and retiring the container repo.**
+Status: **Phase 0 and Phase 1 complete. Intended changes 1–5 complete. Retiring the container repo is pending. Phase 3 (runtime fixes) complete. Phase 4 (SoundFont instrument banks) steps 1–6 complete, and step 7 (listening and tuning) done for the `audio_banks` songs. Step 3b (remove NuSystem audio) done on an emulator, hardware checks pending. Sound effect envelopes (no fade) implemented, listening pending. Open follow-ups: recorded music tracks (planned), GS drum kit selection, layer loudness compensation, desktop SoundFont rendering, and retiring the container repo.**
 
 ## Background: the original architecture
 
@@ -1168,6 +1168,62 @@ Per step:
     they affect the framebuffer layout, so the two decisions go together.
   - The 1 MB boot copy limit on code and data (IPL3 copies 1 MB of ROM) is unaffected by the pak.
   - Testing has to cover both configurations, on emulators (most let you toggle the pak) and on hardware.
+
+## Sound effect envelopes (2026-12-28)
+
+### Finding
+The user added a 225 s song (`a_ki_feeling.ogg`, stereo 44.1 kHz) to `sound_effects/bank1` to test playing
+recorded audio as a sound. The pipeline encoded all of it (the bank is 4.2 MB), but it played as silence, then a short,
+quiet fragment, then nothing.
+- Every sound in a sound bank shared one envelope from `SoundBankData.js`, inherited from the container:
+  `attackTime 0, attackVolume 127, decayTime 4000000, decayVolume 0, releaseTime 200000`.
+- The libnaudio sound player (`n_sndplayer.c`) follows it exactly: `AL_SNDP_DECAY_EVT` ramps the volume to
+  `decayVolume` over `decayTime / pitch`, then posts `AL_SNDP_STOP_EVT`, which applies the release and stops the voice.
+  So **every sound faded to silence over 4 s and was stopped at about 4.2 s**. Short effects faded too: a 1 s effect
+  ended at 75% volume or less.
+- The song also begins with 3.0 s of digital silence, so only the faded start of the music could be heard.
+- Past the end of a sample the ADPCM loader (`n_load.c`) decodes zeros, so a sound whose envelope outlasts its sample
+  is silent until it is stopped.
+
+### Decisions
+- **No fade:** each sound gets its own envelope that holds full volume (`decayVolume 127`) for the sound's length.
+- **`decayTime`** is the length at a pitch of 1.0: `ceil(samples × 1e6 / outputRate)`, where samples counts only
+  whole VADPCM frames (16 samples in 9 bytes, the loader rounds `len` down). It uses the output rate rather than the
+  encode rate because the player divides by the pitch, so it stays correct for sounds played at a lower pitch.
+  `decayTime` is an s32, which limits a sound to about 35 minutes; the pipeline rejects longer sounds. It is never `-1`,
+  which the player treats as "hold forever".
+- **Release: 20 ms** (was 200 ms). It only applies when a sound is stopped: short enough to stop promptly and free the
+  voice soon after a sound ends, long enough to avoid a click.
+- The reference tests reproduce the legacy shared envelope with the `legacyEnvelope` option of `SoundBankData` and
+  `buildSoundBank`.
+- No runtime changes: `audio.c` already treats `AL_STOPPED` as finished, and desktop never had an envelope.
+
+### Changes
+- `SoundBankData.js`: `addSound(aifcFile, durationMicroseconds)` adds an envelope per sound; `legacyEnvelope` option.
+- `AudioBankBuilder.js`: `soundDuration(aifc, outputRate)`, used by `buildSoundBank`.
+- `AudioBankBuilder.test.js`: the reference comparisons use `legacyEnvelope`; new tests for the envelopes, the duration
+  calculation and the s32 limit, and a container test reading the envelopes back from a built `.ctl`.
+- *Status: implemented. The host tests pass; the container tests and listening (emulator, hardware) are pending.*
+
+## Recorded music tracks (planned)
+
+Decided with the user (2026-12-28), to be planned in detail as its own phase:
+- **A music bank is either all MIDI or all recorded audio** (`.wav`, `.ogg`, …). Mixing them is a pipeline error.
+- **Bank format:** a recorded bank is built like a sound bank, one VADPCM sound per track, with no `.sbk`. A 4th field
+  in the `.musicbank` header (today: track count, instrument bank asset id, unused `sequence_bank_size`) gives the mode.
+- **Runtime:** `fw64_audio_load_musicbank_asset` reads the mode; a recorded bank needs only the `.ctl`, not the 32 KB
+  sequence buffer. `play_music`, `stop_music` and `get_music_status` use the sequence player or the sound player
+  depending on the mode. The music volume is applied with `alSndpSetVol`.
+- **Voices:** the sound player is created with 9 sounds, the 9th reserved for a music track. No 33rd physical voice is
+  needed: in recorded mode the sequence player's 24 voices are idle, and in MIDI mode the 9th sound is never used.
+  Effects keep all 8 slots. libnaudio supports only one sound player (`n_alSndpNew` registers itself as
+  `n_syn->n_sndp`, and the `alSndp*` macros drop the player argument), but `alSndpAllocate` takes any `ALSound*`, so
+  sounds from more than one bank can share it.
+- **Sample rate:** tracks are encoded at 22050 Hz by default (about 750 KB of ROM per minute), played at a pitch of
+  `rate / 32000`. The envelope's `decayTime` uses the output rate, see *Sound effect envelopes*.
+- **Stereo** is downmixed to mono on N64; desktop keeps stereo (SDL_mixer `Mix_LoadMUS` already plays `.ogg` tracks).
+- **Playback speed** is ignored for recorded tracks for now.
+- **Looping** stays as it is: play the track again once it reports `FW64_AUDIO_STOPPED`.
 
 ## Plan
 

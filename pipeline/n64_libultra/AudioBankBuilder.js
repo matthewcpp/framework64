@@ -23,6 +23,19 @@ function validateOutputRate(outputRate, description) {
     }
 }
 
+/** VADPCM stores 16 samples in each 9 byte frame */
+const AdpcmFrameBytes = 9;
+const AdpcmFrameSamples = 16;
+
+/**
+ * Returns the length in microseconds of a VADPCM sound played at a pitch of 1.0, which consumes samples at the output
+ * rate whatever rate the sound was encoded at.  The synthesizer only plays whole frames.
+ */
+function soundDuration(aifc, outputRate) {
+    const sampleCount = Math.floor(aifc.soundData.length / AdpcmFrameBytes) * AdpcmFrameSamples;
+    return Math.ceil(sampleCount * 1000000 / outputRate);
+}
+
 /**
  * Builds a sound effect bank from all supported audio files in a directory.
  * Each file is converted to a mono AIFF at the synthesizer output rate, VADPCM compressed and compiled into a single
@@ -32,13 +45,15 @@ function validateOutputRate(outputRate, description) {
  * Returns {ctlPath, tblPath, sounds} where sounds is the list of sound names, in sound number order.
  * options.outputRate sets the synthesizer output rate, defaults to N64Defs.AudioOutputRate.
  * options.convertToAiff(sourcePath, aiffPath, sampleRate) may be supplied to replace the default ffmpeg conversion.
+ * options.legacyEnvelope set to true shares the fading envelope of framework64-audio-container between all sounds,
+ * see SoundBankData.  Only used to reproduce the legacy output.
  */
 async function buildSoundBank(sourceDirectory, name, workDirectory, options = {}) {
     const outputRate = options.outputRate ?? N64Defs.AudioOutputRate;
     const convertToAiff = options.convertToAiff ?? AudioTools.convertToAiff;
     validateOutputRate(outputRate, `Sound bank ${name}`);
 
-    const soundBankData = new SoundBankData(outputRate);
+    const soundBankData = new SoundBankData(outputRate, {legacyEnvelope: options.legacyEnvelope ?? false});
     const sounds = [];
 
     for (const file of Util.sortedDirectoryListing(sourceDirectory)) {
@@ -57,7 +72,7 @@ async function buildSoundBank(sourceDirectory, name, workDirectory, options = {}
         await AudioTools.tableDesign(aiffPath, tablePath);
         await AudioTools.vadpcmEncode(tablePath, aiffPath, aifcPath);
 
-        soundBankData.addSound(path.basename(aifcPath));
+        soundBankData.addSound(path.basename(aifcPath), soundDuration(Aifc.load(aifcPath), outputRate));
         sounds.push(soundName);
     }
 
@@ -275,6 +290,7 @@ function generalMidiDirectory() {
 
 module.exports = {
     buildSoundBank: buildSoundBank,
+    soundDuration: soundDuration,
     buildMusicBank: buildMusicBank,
     buildInstrumentBank: buildInstrumentBank,
     bankSizeReport: bankSizeReport,

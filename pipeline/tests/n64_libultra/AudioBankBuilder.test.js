@@ -6,8 +6,10 @@
 //   - ffmpeg's PCM must be within 1 LSB and 128 samples of the reference
 // The legacy container always declared banks as 44100 Hz, did not resample sound effects and did not retune keymaps, the
 // comparisons with the reference outputs are made with an output rate of 44100 which reproduces this.  Encoding for the
-// actual output rate is verified separately.
+// actual output rate is verified separately.  The legacy container also shared one envelope between all sounds, which
+// faded every sound to silence over 4 seconds, the comparisons use the legacyEnvelope option which reproduces this.
 
+const Aifc = require("../../n64_libultra/Aifc");
 const AudioBankBuilder = require("../../n64_libultra/AudioBankBuilder");
 const AudioTools = require("../../n64_libultra/AudioTools");
 const N64Defs = require("../../n64_libultra/N64Defs");
@@ -72,7 +74,7 @@ function aiffInfo(filePath) {
 
 test("SoundBankData matches the reference sound bank description", () => {
     for (const bank of Object.keys(Reference.bankSources.sound)) {
-        const soundBankData = new SoundBankData();
+        const soundBankData = new SoundBankData(44100, {legacyEnvelope: true});
         for (const sound of Reference.bankContents("sound", bank)) {
             soundBankData.addSound(`${sound}.aifc`);
         }
@@ -82,6 +84,38 @@ test("SoundBankData matches the reference sound bank description", () => {
     }
 
     assert.strictEqual(new SoundBankData(22050).data.bank.sampleRate, 22050);
+});
+
+test("SoundBankData gives each sound an envelope which holds full volume for its duration", () => {
+    const soundBankData = new SoundBankData(32000);
+    soundBankData.addSound("a.aifc", 1500000);
+    soundBankData.addSound("b.aifc", 250000);
+
+    const data = soundBankData.data;
+    assert.deepStrictEqual(data.envelopes, [
+        {name: "se_env0", attackTime: 0, attackVolume: 127, decayTime: 1500000, decayVolume: 127, releaseTime: SoundBankData.SoundReleaseTime},
+        {name: "se_env1", attackTime: 0, attackVolume: 127, decayTime: 250000, decayVolume: 127, releaseTime: SoundBankData.SoundReleaseTime}
+    ]);
+    assert.strictEqual(SoundBankData.SoundReleaseTime, 20000);
+    assert.deepStrictEqual(data.sounds.map(sound => sound.envelope), [0, 1]);
+    assert.deepStrictEqual(data.instruments[0].sounds, [0, 1]);
+});
+
+test("SoundBankData rejects durations which do not fit an envelope", () => {
+    for (const duration of [undefined, -1, 1.5, 0x80000000]) {
+        assert.throws(() => new SoundBankData(32000).addSound("a.aifc", duration), /duration/);
+    }
+
+    // the maximum s32 decay time is accepted
+    new SoundBankData(32000).addSound("a.aifc", 0x7fffffff);
+});
+
+test("soundDuration measures whole VADPCM frames at the output rate", () => {
+    // 3 whole frames (48 samples) and a partial frame which the synthesizer does not play
+    const aifc = {soundData: Buffer.alloc(9 * 3 + 4)};
+    assert.strictEqual(AudioBankBuilder.soundDuration(aifc, 32000), 1500);
+    // 48 samples at 22050 Hz is 2176.87... microseconds, rounded up
+    assert.strictEqual(AudioBankBuilder.soundDuration(aifc, 22050), 2177);
 });
 
 for (const [bank, sourceDir] of Object.entries(Reference.bankSources.sound)) {
@@ -97,7 +131,7 @@ for (const [bank, sourceDir] of Object.entries(Reference.bankSources.sound)) {
             fs.copyFileSync(referenceAiff, aiffPath);
         };
 
-        const options = {outputRate: 44100, convertToAiff: convertToAiff};
+        const options = {outputRate: 44100, convertToAiff: convertToAiff, legacyEnvelope: true};
         const result = await AudioBankBuilder.buildSoundBank(path.join(Reference.assetDir, sourceDir), bank, workDir, options);
         assert.deepStrictEqual(result.sounds, Reference.bankContents("sound", bank));
 
@@ -171,6 +205,44 @@ for (const [bank, sourceDir] of Object.entries(Reference.bankSources.sound)) {
         }
     });
 }
+
+/** Returns the ALEnvelope of each sound in the first instrument of the first bank in a .ctl file */
+function ctlSoundEnvelopes(ctlPath) {
+    const ctl = fs.readFileSync(ctlPath);
+    // ALBank: s16 instCount, u8 flags, u8 pad, s32 sampleRate, s32 percussion, s32 instArray[]
+    const instrumentOffset = ctl.readInt32BE(ctl.readInt32BE(4) + 12);
+    const soundCount = ctl.readInt16BE(instrumentOffset + 14);
+    const envelopes = [];
+
+    for (let i = 0; i < soundCount; i++) {
+        // ALSound: s32 envelope, s32 keyMap, s32 wavetable, ...
+        const envelopeOffset = ctl.readInt32BE(ctl.readInt32BE(instrumentOffset + 16 + i * 4));
+        // ALEnvelope: s32 attackTime, s32 decayTime, s32 releaseTime, u8 attackVolume, u8 decayVolume
+        envelopes.push({
+            attackTime: ctl.readInt32BE(envelopeOffset),
+            decayTime: ctl.readInt32BE(envelopeOffset + 4),
+            releaseTime: ctl.readInt32BE(envelopeOffset + 8),
+            attackVolume: ctl.readUInt8(envelopeOffset + 12),
+            decayVolume: ctl.readUInt8(envelopeOffset + 13)
+        });
+    }
+
+    return envelopes;
+}
+
+test("sound bank envelopes hold full volume for the length of each sound", {skip: containerSkipReason}, async () => {
+    const workDir = workDirectory();
+    const result = await AudioBankBuilder.buildSoundBank(path.join(Reference.assetDir, Reference.bankSources.sound.soundbank1), "envelope_test", workDir);
+    const envelopes = ctlSoundEnvelopes(result.ctlPath);
+    assert.strictEqual(envelopes.length, result.sounds.length);
+
+    result.sounds.forEach((sound, i) => {
+        const sampleCount = Math.floor(Aifc.load(path.join(workDir, `${sound}.aifc`)).soundData.length / 9) * 16;
+        const expected = {attackTime: 0, decayTime: Math.ceil(sampleCount * 1000000 / N64Defs.AudioOutputRate), releaseTime: 20000, attackVolume: 127, decayVolume: 127};
+        assert.deepStrictEqual(envelopes[i], expected, sound);
+        assert.ok(expected.decayTime > 0, sound);
+    });
+});
 
 test("sound bank output rate option sets the encoded sample rate", {skip: containerSkipReason}, async () => {
     const workDir = workDirectory();
