@@ -11,6 +11,11 @@
 
 #define FW64_DESKTOP_AUDIO_INVALID_TRACK_INDEX std::numeric_limits<uint32_t>::max()
 
+enum fw64MusicBankType {
+    Midi = 0,
+    Recorded = 1
+};
+
 struct fw64Audio {
 public: // sounds
     bool loadSoundBankAsset(fw64AssetDatabase* asset_database, fw64AssetId asset_id);
@@ -35,6 +40,8 @@ public: //music
         return music_bank_size;
     }
 
+    std::string music_track_name(uint32_t track_num) const;
+
     float music_playback_speed = 1.0f;
     float music_volume = 1.0f;
 
@@ -46,7 +53,9 @@ private:
     std::vector<Mix_Chunk *> current_sounds;
 
     std::filesystem::path music_bank_path;
+    fw64MusicBankType music_bank_type;
     uint32_t music_bank_size = 0;
+    std::filesystem::path music_bank_soundfont_path;
     uint32_t current_track_index = FW64_DESKTOP_AUDIO_INVALID_TRACK_INDEX;
     Mix_Music* current_music_track = nullptr;
 };

@@ -13,7 +13,10 @@
     "nlohmann-json",
     "restinio",
     "sdl2",
-    "sdl2-mixer",
+    {
+      "name": "sdl2-mixer",
+      "features": ["fluidsynth"]
+    },
     "sdl2-image",
     "stduuid",
     "tiny-process-library"

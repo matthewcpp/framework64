@@ -2,6 +2,8 @@
 
 #include "framework64/desktop/asset_database.hpp"
 
+#include "framework64/log.h"
+
 #include <SDL2/SDL_mixer.h>
 
 #include <cassert>
@@ -74,8 +76,8 @@ bool fw64Audio::loadMusicBankAsset(fw64AssetDatabase* asset_database, fw64AssetI
     }
 
     unloadMusicBank();
-
-    auto bank_info_path = asset_path / "info.musicbank";
+    
+    auto bank_info_path = asset_path / "bank.musicbank";
     framework64::FileDataSource datasource;
     if (!datasource.open(bank_info_path)) {
         return false;
@@ -84,6 +86,22 @@ bool fw64Audio::loadMusicBankAsset(fw64AssetDatabase* asset_database, fw64AssetI
     music_bank_path = std::move(asset_path);
 
     fw64_data_source_read(&datasource.interface, &music_bank_size, sizeof(uint32_t), 1);
+    fw64_data_source_read(&datasource.interface, &music_bank_type, sizeof(uint32_t), 1);
+
+    if (music_bank_type == fw64MusicBankType::Midi) {
+        uint32_t soundfont_name_length;
+        fw64_data_source_read(&datasource.interface, &soundfont_name_length, sizeof(uint32_t), 1);
+        std::string soundfont_name(soundfont_name_length + 1, '\0');
+        fw64_data_source_read(&datasource.interface, soundfont_name.data(), sizeof(char), soundfont_name_length);
+        
+        auto soundfont_path = asset_database->getSoundfontDirectory() / soundfont_name;
+        int result = Mix_SetSoundFonts(soundfont_path.string().c_str());
+        
+        if (!result) {
+            fw64_log_message("Failed to load musicbank: %s", Mix_GetError());
+            return false;
+        }
+    }
     
     return true;
 }
@@ -104,9 +122,24 @@ void fw64Audio::unloadCurrentMusicTrack() {
     }
 }
 
+// this needs to correspond to process in pipeline/desktop/MusicBankProcessor.js
+std::string fw64Audio::music_track_name(uint32_t track_num) const {
+    switch (music_bank_type) {
+        case fw64MusicBankType::Midi:
+            return std::to_string(track_num) + ".midi";
+        
+        case fw64MusicBankType::Recorded:
+            return std::to_string(track_num) + ".ogg";
+    }
+
+    // should not get here.
+    return "";
+}
+
 bool fw64Audio::setCurrentMusicTrack(uint32_t track_num) {
-    if (track_num >= music_bank_size)
+    if (track_num >= music_bank_size){
         return false;
+    }
 
     // requesting the track which is already playing does nothing
     if (current_track_index == track_num && current_music_track && Mix_PlayingMusic()) {
@@ -116,7 +149,7 @@ bool fw64Audio::setCurrentMusicTrack(uint32_t track_num) {
     if (current_track_index != track_num) {
         unloadCurrentMusicTrack();
 
-        auto music_track_path = music_bank_path / (std::to_string(track_num) + ".ogg");
+        auto music_track_path = music_bank_path / music_track_name(track_num);
         current_music_track = Mix_LoadMUS(music_track_path.string().c_str());
     }
 

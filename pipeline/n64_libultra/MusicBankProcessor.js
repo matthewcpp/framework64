@@ -3,7 +3,7 @@ const AudioHeader = require("../AudioHeader");
 const MusicBankType = require("../MusicBankType");
 const N64Defs = require("./N64Defs");
 const SoundBank = require("./SoundBank");
-const SoundFontSource = require("./SoundFontSource");
+const SoundFontSource = require("../common/SoundFontSource");
 
 const tmp = require("tmp");
 

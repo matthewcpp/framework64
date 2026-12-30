@@ -19,6 +19,11 @@ public:
     std::filesystem::path getAssetPath(fw64AssetId asset_id) const;
     framework64::FileDataSource* openAssetFile(fw64AssetId asset_id);
 
+    /** This is the directory that the pipeline will bundle soundfont resources into. */
+    std::filesystem::path getSoundfontDirectory() const {
+        return asset_directory / "soundfonts";
+    }
+
     std::string asset_dir;
     std::filesystem::path asset_directory;
     framework64::ShaderCache& shader_cache;

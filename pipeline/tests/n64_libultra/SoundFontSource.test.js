@@ -1,7 +1,7 @@
 // Verifies how music bank soundFont values are resolved to local files: asset relative paths, and URLs downloaded into
 // the cache directory.  Downloads use a fake fetch function, so these tests do not access the network.
 
-const SoundFontSource = require("../../n64_libultra/SoundFontSource");
+const SoundFontSource = require("../../common/SoundFontSource");
 
 const { test } = require("node:test");
 const assert = require("node:assert");
