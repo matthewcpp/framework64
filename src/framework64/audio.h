@@ -29,8 +29,7 @@ extern "C" {
 
 /**
  * @brief Loads a sound bank, replacing the current sound bank.
- * Any playing sounds are stopped.  On N64 this waits (up to about 2 seconds) for them to finish releasing before the
- * previous bank is freed.
+ * Any playing sounds are stopped.
  *
  * @return int non zero value indicates the sound bank was loaded.
  */
@@ -42,36 +41,29 @@ void fw64_audio_unload_soundbank(fw64Audio* audio);
 uint32_t fw64_audio_sound_count(fw64Audio* audio);
 
 /**
- * @brief Plays a sound from the current sound bank.  Several sounds may play at the same time.
+ * @brief Plays a sound from the current sound bank.
  *
  * @param sound_num index of the sound in the bank
  * @return int a handle to the playing sound which can be passed to fw64_audio_stop_sound and
- * fw64_audio_get_sound_status, or -1 if the sound could not be played (invalid sound number or no free voice; on N64
- * at most 8 sounds play at once).  On N64 handles are unique: a handle to a sound which has finished is never reused
- * for another sound.
+ * fw64_audio_get_sound_status, or -1 if the sound could not be played due to an invalid sound handle or no free
+ * slots available.
  */
 int fw64_audio_play_sound(fw64Audio* audio, uint32_t sound_num);
 
 /**
- * @brief Stops a playing sound.  A handle of -1 is ignored.  On N64 handles to sounds which have already finished are
- * also ignored; on desktop a finished sound's handle may refer to a newer sound.
- * The sound reports FW64_AUDIO_STOPPED immediately, even if it fades out over its release time.
+ * @brief Stops a playing sound.  A handle of -1 is ignored.
  */
 void fw64_audio_stop_sound(fw64Audio* audio, int handle);
 
 /**
- * @brief Returns FW64_AUDIO_PLAYING from the moment the sound is played until it finishes or is stopped,
- * otherwise FW64_AUDIO_STOPPED.
+ * @brief Returns the status of a playing sound.
  */
 fw64AudioStatus fw64_audio_get_sound_status(fw64Audio* audio, int handle);
 
 /**
  * @brief Loads a music bank, replacing the current music bank.
- * A music bank holds either MIDI tracks or recorded tracks (.ogg files), see the asset pipeline.  On N64 a recorded
- * track plays through the sound player in a slot of its own, so it does not reduce the number of sounds which can
- * play at once, and loading a sound bank does not stop it.
- * Any playing music is stopped.  On N64 this waits (up to about 2 seconds) for the last notes to finish releasing
- * before the previous bank is freed.
+ * A music bank holds either MIDI tracks or recorded tracks.
+ * Any playing music is stopped.
  *
  * @return int non zero value indicates the music bank was loaded.
  */
@@ -83,8 +75,7 @@ void fw64_audio_unload_musicbank(fw64Audio* audio);
 /**
  * @brief Start playing a new music track.
  * If the track passed in is currently playing then no action is taken; to restart it, call fw64_audio_stop_music first.
- * Any currently playing track is stopped.  On N64 the new track starts once the previous track's notes have finished
- * releasing; fw64_audio_get_music_status reports FW64_AUDIO_PLAYING while it waits.
+ * Any currently playing track is stopped.
  *
  * @param audio audio manager pointer
  * @param track_num index of the track to play

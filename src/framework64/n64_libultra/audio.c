@@ -31,7 +31,7 @@
 // incremented by the audio thread after each audio frame
 #define FW64_N64_AUDIO_FRAME (fw64_n64_audio_mgr_frame)
 
-// sequence player settings used by NuSystem (nuAuSeqpConfig)
+// sequence player settings
 #define FW64_N64_MUSIC_VOICES 24
 #define FW64_N64_MUSIC_EVENTS 48
 #define FW64_N64_MUSIC_CHANNELS 16
@@ -87,14 +87,6 @@ void fw64_n64_audio_update(fw64Audio* audio) {
     fw64_n64_audio_update_sounds(audio);
     fw64_n64_audio_update_music(audio);
 }
-
-/*
-    Sounds are played with the libaudio sound player directly rather than nuAuSndPlayerPlay.  NuSystem's wrapper frees
-    any sound in the AL_STOPPED state to make room for a new one, but a sound remains AL_STOPPED until the audio thread
-    processes its play event, so a sound played earlier in the same frame would be freed before it is heard.
-    Here a sound is only freed once it has finished: it was seen playing and is now stopped, or enough audio frames
-    have elapsed that its play event has certainly been processed.
-*/
 
 static fw64N64SoundSlot* fw64_n64_audio_get_sound_slot(fw64Audio* audio, int handle) {
     if (handle < 0) {
@@ -200,12 +192,6 @@ static void fw64_n64_audio_stop_all_sounds(fw64Audio* audio) {
         }
     }
 }
-
-/*
-    Banks are read into buffers allocated with the default allocator, rather than with nuAuSndPlayerBankSet,
-    nuAuSeqPlayerBankSet and nuAuSeqPlayerSeqSet, which allocate from NuSystem's audio heap on every call and never
-    free.  A buffer is only freed once nothing is playing from it.
-*/
 
 /** Reads data from ROM into a newly allocated buffer, returns NULL if the allocation fails */
 static void* fw64_n64_audio_read_rom(uint32_t rom_address, uint32_t size) {
@@ -467,10 +453,10 @@ void fw64_audio_unload_musicbank(fw64Audio* audio) {
 }
 
 /*
-    Music is played with the libaudio compact sequence player directly rather than nuAuSeqPlayerPlay.  A sequence is
-    read into the player's data buffer, so a new track may only be loaded once the player has
-    completely stopped: stopping is asynchronous and the previous sequence keeps reading the buffer while its notes
-    release.  Until then a requested track is pending and is started by fw64_n64_audio_update_music.
+    Music played with the libaudio compact sequence player is read into the player's data buffer, so a new track
+    may only be loaded once the player has completely stopped: stopping is asynchronous and the previous sequence
+    keeps reading the buffer while its notes release.  Until then a requested track is pending and is started by
+    fw64_n64_audio_update_music.
 
     A recorded track is a sound played by the sound player, in the slot reserved for music (see
     FW64_N64_SOUND_PLAYER_SOUNDS).  The music state follows that slot, and a new track waits in the same way for the

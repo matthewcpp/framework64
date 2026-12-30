@@ -47,31 +47,27 @@ const FullRange = {lo: 0, hi: 127};
 const DrumBank = 128;
 const MaxSustain = 1000; // centibels of attenuation, the specification treats 100 dB as silence
 
-/*
+/**
     Scale applied to the initialAttenuation generator when it is converted to a sound's volume.
 
     The SoundFont specification defines initialAttenuation in centibels, but the EMU sound cards the format was created
     for (Sound Blaster AWE32 and Live) applied only 0.4 of it, and FluidSynth (which renders MIDI in VLC, among others)
-    does the same by default.  Most General MIDI SoundFonts, including GeneralUser GS and FluidR3, were balanced by ear
-    on such players, so applying the full specified attenuation makes heavily attenuated instruments far too quiet
-    compared with the others.  For example GeneralUser's strings are attenuated by about 15 dB, which buried them under
-    the brass in gfaydark (volume 23 against 127); with this scale they are attenuated by about 6 dB (volume 64).
+    does the same by default.  Most General MIDI SoundFonts are balanced by ear, so applying the full specified attenuation
+    makes heavily attenuated instruments far too quiet compared with the others.
     This is a property of the player a SoundFont was balanced on, not of a particular SoundFont, so it applies to all of
     them.  A SoundFont balanced on a player that follows the specification exactly would need a scale of 1.
     Only initialAttenuation is scaled, the volume envelope's sustain level is not.
 */
 const AttenuationScale = 0.4;
 
-/*
+/**
     Default maximum release time of a sound, in seconds.
 
     This is a limit of the N64, not of a SoundFont.  The compact sequence player has a fixed number of voices
     (NU_AU_SEQ_VOICE_MAX, 24) and never steals one: when every voice is in use, a new note is silently dropped
     (__n_mapVoice in n_seqplayer.c).  A voice is held until its release ends, so long releases fill the voices.
-    SoundFonts are designed for players with many voices (FluidSynth has 256), with releases such as 1.5 s for
-    GeneralUser's strings, while the N64 General MIDI bank uses 0.2 to 0.4 s.  In gfaydark, GeneralUser's releases
-    dropped about three quarters of the notes, most of the French horn part among them; with this limit about as many
-    are dropped as with the N64 General MIDI bank.  A sparse song can afford a longer limit (the maxReleaseTime option).
+    This setting aims to keep the limited number of voices on the N64 available by limiting the release time of
+    instruments encoded in the bank.
 */
 const DefaultMaxReleaseTime = 0.25;
 
@@ -79,9 +75,9 @@ const DefaultMaxReleaseTime = 0.25;
 const MaxPitchRatio = 2;
 
 /**
- * Converts the General MIDI presets of a SoundFont to the JSON instrument bank description used by Json2Ins (the
- * format of n64_gm.json).  Bank 0 presets become programs 0-127 and bank 128 preset 0 becomes the drum kit
- * (percussionDefault).  Presets in other banks are ignored.
+ * Converts the General MIDI presets of a SoundFont to the JSON instrument bank description used by Json2Ins.  
+ * Bank 0 presets become programs 0-127 and bank 128 preset 0 becomes the drum kit (percussionDefault).
+ * Presets in other banks are ignored.
  *
  * libultra plays a single sound per note, and finds it with a binary search over the instrument's sounds (see
  * lookupSound), so each instrument's keyboard is divided into key columns, each holding non-overlapping velocity
