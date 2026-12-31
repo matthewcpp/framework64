@@ -52,11 +52,15 @@ class N64LibUltraMusicBankProcessor {
     }
 
     async _processMidi(musicBank, sourceDir, workDir) {
+        if (!Object.hasOwn(musicBank, "soundFont")) {
+            throw new Error("MIDI based music banks must specify a sound font.")
+        }
+
         const name = musicBank.name;
         console.log(`Creating sequence bank: ${name} from ${sourceDir}`);
         const options = await this._instrumentOptions(musicBank);
         // the General MIDI bank is only needed, and only required to be present, when no SoundFont is used
-        const generalMidiDirectory = options.soundFont ? null : AudioBankBuilder.generalMidiDirectory();
+        const generalMidiDirectory = options.soundFont;
         const result = await AudioBankBuilder.buildMusicBank(sourceDir, name, workDir, generalMidiDirectory, options);
 
         const index = this._addInstrumentBank(name, result);
@@ -115,8 +119,8 @@ class N64LibUltraMusicBankProcessor {
     _writeReport(name, text, tblPath, warningCount) {
         const reportPath = path.join(this._environment.outputDirectory, `${name}.report.txt`);
         fs.writeFileSync(reportPath, text);
-        const warnings = warningCount === 1 ? "1 warning" : `${warningCount} warnings`;
-        console.log(`Music bank ${name}: .tbl ${AudioBankBuilder.formatSize(fs.statSync(tblPath).size)}, ${warnings}, report: ${reportPath}`);
+        // const warnings = warningCount === 1 ? "1 warning" : `${warningCount} warnings`;
+        // console.log(`Music bank ${name}: .tbl ${AudioBankBuilder.formatSize(fs.statSync(tblPath).size)}, ${warnings}, report: ${reportPath}`);
     }
 
     /**
@@ -223,7 +227,6 @@ class N64LibUltraMusicBankProcessor {
         }
 
         const soundFontPath = await SoundFontSource.resolve(musicBank.soundFont, this._environment.assetDirectory, this._environment.cacheDirectory);
-        console.log(`Music bank ${name}: using SoundFont ${musicBank.soundFont}`);
 
         return {
             soundFont: {
