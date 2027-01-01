@@ -17,10 +17,6 @@
 #define FW64_N64_SOUND_START_FRAMES 2
 #define FW64_N64_MUSIC_COMMAND_FRAMES 2
 
-// Tempo read back from the sequence player differs slightly from the value set (it is stored per tick), so changes
-// smaller than this fraction are not treated as a tempo change in the song
-#define FW64_N64_MUSIC_TEMPO_TOLERANCE 0.01f
-
 // Size of the sequence player's data buffer, also enforced by the pipeline (N64Defs.SequenceBufferSize)
 #define FW64_N64_SEQUENCE_BUFFER_SIZE 0x8000
 
@@ -76,10 +72,6 @@ void fw64_n64_audio_init(fw64Audio* audio) {
     audio->music_state = FW64_N64_MUSIC_STOPPED;
     audio->music_track = 0;
     audio->music_command_frame = 0;
-    audio->music_base_tempo = 0;
-    audio->music_requested_tempo = 0;
-    audio->music_tempo_frame = 0;
-    audio->music_playback_speed = 1.0f;
 }
 
 void fw64_n64_audio_update(fw64Audio* audio) {
@@ -566,49 +558,6 @@ static void fw64_n64_audio_start_music_track(fw64Audio* audio) {
     fw64_n64_audio_send_music_command(audio, 1);
 
     audio->music_state = FW64_N64_MUSIC_STARTING;
-    audio->music_base_tempo = 0;
-    audio->music_requested_tempo = 0;
-}
-
-static int fw64_n64_audio_tempo_matches(int32_t a, int32_t b) {
-    int32_t difference = a > b ? a - b : b - a;
-    return difference <= (int32_t)(a * FW64_N64_MUSIC_TEMPO_TOLERANCE);
-}
-
-/*
-    The sequence player has no playback speed setting, the speed is applied by scaling the tempo.  The song can change
-    its tempo at any time, which replaces the scaled tempo, so the tempo is checked on every update: a value which does
-    not match the tempo last requested is a tempo change in the song and becomes the new base tempo.
-*/
-static void fw64_n64_audio_update_music_tempo(fw64Audio* audio) {
-    int32_t tempo = alCSPGetTempo(&audio->music_player);
-
-    // no sequence is set
-    if (tempo <= 0) {
-        return;
-    }
-
-    // a requested tempo has not been processed by the audio thread yet
-    if (audio->music_requested_tempo != 0 && FW64_N64_AUDIO_FRAME - audio->music_tempo_frame < FW64_N64_MUSIC_COMMAND_FRAMES) {
-        return;
-    }
-
-    if (audio->music_base_tempo == 0 || audio->music_requested_tempo == 0 || !fw64_n64_audio_tempo_matches(tempo, audio->music_requested_tempo)) {
-        audio->music_base_tempo = tempo;
-        audio->music_requested_tempo = tempo;
-    }
-
-    if (audio->music_playback_speed == 1.0f) {
-        return;
-    }
-
-    int32_t speed_tempo = (int32_t)(audio->music_base_tempo / audio->music_playback_speed);
-
-    if (!fw64_n64_audio_tempo_matches(speed_tempo, audio->music_requested_tempo)) {
-        alCSPSetTempo(&audio->music_player, speed_tempo);
-        audio->music_requested_tempo = speed_tempo;
-        audio->music_tempo_frame = FW64_N64_AUDIO_FRAME;
-    }
 }
 
 /** The current track is playing: the sequence player is playing, or the recorded track's sound has started */
@@ -660,11 +609,6 @@ static void fw64_n64_audio_update_music(fw64Audio* audio) {
 
         case FW64_N64_MUSIC_STOPPED:
             break;
-    }
-
-    // the playback speed is applied to the tempo of a MIDI track, recorded tracks ignore it
-    if (audio->music_state == FW64_N64_MUSIC_PLAYING && audio->music_bank.type == FW64_N64_MUSIC_BANK_MIDI) {
-        fw64_n64_audio_update_music_tempo(audio);
     }
 }
 
@@ -728,24 +672,6 @@ fw64AudioStatus fw64_audio_get_music_status(fw64Audio* audio) {
 
 uint32_t fw64_audio_music_track_count(fw64Audio* audio) {
     return audio->music_bank.track_count;
-}
-
-float fw64_audio_get_playback_speed(fw64Audio* audio) {
-    return audio->music_playback_speed;
-}
-
-void fw64_audio_set_music_playback_speed(fw64Audio* audio, float speed) {
-    if (speed <= 0.0f) return;
-
-    audio->music_playback_speed = speed;
-
-    // the tempo is applied by fw64_n64_audio_update_music_tempo, recorded tracks ignore the playback speed
-    if (audio->music_state == FW64_N64_MUSIC_PLAYING && audio->music_bank.type == FW64_N64_MUSIC_BANK_MIDI && audio->music_base_tempo != 0) {
-        int32_t speed_tempo = (int32_t)(audio->music_base_tempo / speed);
-        alCSPSetTempo(&audio->music_player, speed_tempo);
-        audio->music_requested_tempo = speed_tempo;
-        audio->music_tempo_frame = FW64_N64_AUDIO_FRAME;
-    }
 }
 
 uint32_t fw64_n64_audio_get_heap_used(void) {

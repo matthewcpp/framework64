@@ -42,7 +42,6 @@ public: //music
 
     std::string music_track_name(uint32_t track_num) const;
 
-    float music_playback_speed = 1.0f;
     float music_volume = 1.0f;
 
 private:

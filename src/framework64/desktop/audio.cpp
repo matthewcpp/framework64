@@ -231,11 +231,3 @@ uint32_t fw64_audio_music_track_count(fw64Audio* audio) {
 fw64AudioStatus fw64_audio_get_music_status(fw64Audio*) {
     return Mix_PlayingMusic() ? FW64_AUDIO_PLAYING : FW64_AUDIO_STOPPED;
 }
-
-float fw64_audio_get_playback_speed(fw64Audio* audio) {
-    return audio->music_playback_speed;
-}
-
-void fw64_audio_set_music_playback_speed(fw64Audio* audio, float speed) {
-    audio->music_playback_speed = speed;
-}

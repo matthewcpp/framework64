@@ -90,14 +90,6 @@ void fw64_audio_stop_music(fw64Audio* audio);
 void fw64_audio_set_music_volume(fw64Audio* audio, float volume);
 
 uint32_t fw64_audio_music_track_count(fw64Audio* audio);
-float fw64_audio_get_playback_speed(fw64Audio* audio);
-
-/**
- * @brief Sets the music playback speed as a multiple of the track's tempo, for example 2.0 plays twice as fast.
- * The speed applies across tempo changes in the track and to subsequent tracks.  Values <= 0 are ignored.
- * Currently only supported for MIDI tracks on N64, recorded tracks always play at normal speed.
- */
-void fw64_audio_set_music_playback_speed(fw64Audio* audio, float speed);
 
 /**
  * @brief Returns FW64_AUDIO_PLAYING from the moment a track is requested with fw64_audio_play_music until it ends or is

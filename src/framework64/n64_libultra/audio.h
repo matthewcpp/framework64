@@ -99,12 +99,6 @@ struct fw64Audio {
     uint32_t music_track;
     /** value of the audio frame counter when the last play or stop command was sent to the sequence player */
     uint32_t music_command_frame;
-    /** tempo of the current track in microseconds per quarter note, before applying the playback speed.  0 if unknown */
-    int32_t music_base_tempo;
-    /** tempo last sent to the sequence player */
-    int32_t music_requested_tempo;
-    uint32_t music_tempo_frame;
-    float music_playback_speed;
 };
 
 void fw64_n64_audio_init(fw64Audio* audio);
