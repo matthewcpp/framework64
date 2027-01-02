@@ -3,6 +3,9 @@ const MusicBankType = require("../MusicBankType");
 const SoundFontSource = require("../common/SoundFontSource");
 const Util = require("../Util");
 
+const RunInDocker = require("../RunInDocker");
+const { spawn } = require("child_process");
+
 const fs = require("fs");
 const fse = require("fs-extra");
 const path = require("path");
@@ -22,6 +25,8 @@ class DesktopMusicBankProcessor {
         const sourceDir = path.join(this._environment.assetDirectory, musicBank.dir);
         const destDirName = Util.safeDefineName(musicBankName);
         const destDir = path.join(this._environment.outputDirectory, destDirName);
+
+        await this._processMusicBankInDocker(musicBank);
 
         // a bank mixing MIDI files and recorded tracks is rejected, as it is on N64, so track numbers match
         const bankType = MusicBankType.detect(sourceDir, musicBankName);
@@ -90,6 +95,27 @@ class DesktopMusicBankProcessor {
 
         this._environment.assetBundle.addMusicBank(destDirName, musicBankName);
         AudioHeader.writeMusicBankHeader(musicBankFiles, musicBankName, this._environment.includeDirectory);
+    }
+
+    async _processMusicBankInDocker(musicBank) {
+        const containerName = `matthewcpp/framework64_desktop`;
+        const processScrpt = "/opt/framework64/pipeline/desktop/ProcessMusicBank.js";
+        const dockerArgs = RunInDocker.dockerRunArgsFromEnvironment(this._environment, containerName, processScrpt);
+        dockerArgs.push(JSON.stringify(musicBank));
+
+        await new Promise((resolve, reject) => {
+            const docker = spawn("docker", dockerArgs, {stdio: "inherit"});
+
+            docker.on("error", error => reject(new Error(`Unable to run docker, which is required to convert music banks: ${error.message}`)));
+            docker.on("close", code => {
+                if (code === 0) {
+                    resolve();
+                }
+                else {
+                    reject(new Error(`MusicBank processing failed in container (docker exited with status ${code})`));
+                }
+            });
+        });
     }
 };
 

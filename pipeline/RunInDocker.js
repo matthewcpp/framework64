@@ -34,9 +34,13 @@ async function runInDocker(manifestFile, assetDirectory, platform, outputDirecto
     }
 }
 
+function dockerRunArgsFromEnvironment(environment, containerName, scriptPath) {
+    return dockerRunArgs(environment.manifestFile, environment.assetDirectory, environment.platform,
+                         environment.outputDirectory, /* TODO: fix this */ "pluginManifestFile", containerName, scriptPath, environment.cacheDirectory);
+}
+
 /** Returns the arguments for the docker command that runs the pipeline for the supplied platform in its container */
-function dockerRunArgs(assetManifestFile, assetDirectory, platform, outputDirectory, pluginManifestFile, cacheDirectory = null) {
-    const containerName = `matthewcpp/framework64_${platform}`;
+function dockerRunArgs(assetManifestFile, assetDirectory, platform, outputDirectory, pluginManifestFile, containerName, scriptPath, cacheDirectory = null) {
     const pipelineDir = path.dirname(__filename);
 
     // docker requires absolute paths for bind mounts
@@ -82,13 +86,15 @@ function dockerRunArgs(assetManifestFile, assetDirectory, platform, outputDirect
         "--platform", "linux/amd64",
         ...bindMounts,
         containerName,
-        "node", "/opt/framework64/pipeline/RunPipeline.js",
+        "node", scriptPath,
         ...pipelineArgs
     ];
 }
 
 async function runPipelineInContainer(assetManifestFile, assetDirectory, platform, outputDirectory, pluginManifestFile, cacheDirectory) {
-    const args = dockerRunArgs(assetManifestFile, assetDirectory, platform, outputDirectory, pluginManifestFile, cacheDirectory);
+    const containerName = `matthewcpp/framework64_${platform}`;
+    const pipelineScript = "/opt/framework64/pipeline/RunPipeline.js";
+    const args = dockerRunArgs(assetManifestFile, assetDirectory, platform, outputDirectory, pluginManifestFile, containerName, pipelineScript, cacheDirectory);
     console.log(`Performing pipeline build in container: ${args[args.indexOf("node") - 1]}`);
 
     // create the mounted directories on the host, otherwise docker creates them when mounting, owned by root on linux hosts
@@ -116,3 +122,4 @@ async function runPipelineInContainer(assetManifestFile, assetDirectory, platfor
 
 module.exports = runInDocker;
 module.exports.dockerRunArgs = dockerRunArgs;
+module.exports.dockerRunArgsFromEnvironment = dockerRunArgsFromEnvironment;
